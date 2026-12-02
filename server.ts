@@ -5879,16 +5879,15 @@ async function startServer() {
     });
   });
 
-  // Full OS state + persisted chat messages endpoint
-  app.get('/api/omega/state', (_req, res) => {
-    const real = readRealHostTelemetrySnapshot();
-    kernelStore.applyRealHostTelemetry(real);
-    const state = kernelStore.syncChatDeployedFleetExpansion({ liveJitter: false });
+  // The VM client needs a saved endpoint to reconnect; only an authenticated operator may read it.
+  app.get('/api/omega/state', (req, res) => {
+    if (!requireOperatorAuthorization(req, res)) return;
+    const state = kernelStore.getState();
     res.json({
       ok: true,
-      state,
-      chatMessages: persistedChatMessages,
-      syncedAt: state.lastSyncedAt,
+      state: {
+        vmLiveStream: state.vmLiveStream,
+      },
     });
   });
 
@@ -9507,7 +9506,7 @@ async function startServer() {
     let headCommit = activeCommits[0]?.shortSha || '7e13d1c0';
     let latestSubject =
       activeCommits[0]?.message ||
-      'Linux_Jedi v17.0 VM client: operator-authenticated noVNC remote desktop and MCP status';
+      'Linux_Jedi v18.0 VM desktop: full-screen operator-authenticated noVNC remote desktop';
     const recentCommits =
       activeCommits.length > 0
         ? activeCommits.map((c) => `${c.shortSha} ${c.message}`)
@@ -13660,7 +13659,7 @@ async function startServer() {
     if (!isSelectableProjectVersionId(rawVersionId)) {
       return res.status(400).json({
         ok: false,
-        error: 'Nieprawidłowy identyfikator wersji. Dostępna wersja: v17_0_linux_jedi_vm_client.',
+        error: 'Nieprawidłowy identyfikator wersji. Dostępna wersja: v18_0_linux_jedi_vm_desktop.',
       });
     }
     const navigateToPrimaryTab = req.body?.navigateToPrimaryTab === true;

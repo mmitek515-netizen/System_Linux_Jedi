@@ -22,6 +22,8 @@ test('validateVmStreamEndpointUrl accepts valid public wss:// tunnel URLs and st
     'javascript:alert(1)',
     'ws://omega1.example.com',
     'wss://user:pass@omega1.example.com',
+    'wss://omega1.example.com/websockify?access_token=secret',
+    'wss://omega1.example.com/websockify#access_token=secret',
     'wss://127.0.0.1:6080',
     'wss://localhost:6080',
     'wss://10.240.0.101:6080',

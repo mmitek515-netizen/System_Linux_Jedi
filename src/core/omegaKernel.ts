@@ -484,8 +484,8 @@ export class OmegaKernelStore {
   private uiDesign: GlobalUiDesignState = {
     ...buildDefaultGlobalUiDesignState(),
     brandTitle: 'Linux_Jedi',
-    brandVersion: 'v17.0 VM CLIENT',
-    modulesVisualVersion: 'Linux_Jedi v17.0 · noVNC · RFB/WSS · MCP status',
+    brandVersion: 'v18.0 VM DESKTOP',
+    modulesVisualVersion: 'Linux_Jedi v18.0 · VM Desktop · noVNC · RFB/WSS',
     activeWorkspaceTab: 'remote_link',
   };
   private omega1Sovereign: Omega1SovereignState = createDefaultOmega1SovereignState(new Date().toISOString());
@@ -2468,8 +2468,8 @@ export class OmegaKernelStore {
     this.uiDesign = {
       ...this.uiDesign,
       brandTitle: 'Linux_Jedi',
-      brandVersion: 'v17.0 VM CLIENT',
-      modulesVisualVersion: 'Linux_Jedi v17.0 · noVNC · RFB/WSS · MCP status',
+      brandVersion: 'v18.0 VM DESKTOP',
+      modulesVisualVersion: 'Linux_Jedi v18.0 · VM Desktop · noVNC · RFB/WSS',
       activeWorkspaceTab: 'remote_link',
     };
     if (snapshot.aiStudioSelfMod && typeof snapshot.aiStudioSelfMod === 'object') {
@@ -8193,7 +8193,7 @@ export class OmegaKernelStore {
     };
     this.deployChatProject({
       codeName: 'PROJECT-OMEGA1-LIVE-VM-NOVNC-STREAM',
-      title: 'Linux_Jedi v17 — Klient pulpitu VM (noVNC / WebSocket RFB)',
+      title: 'Linux_Jedi v18 — VM Desktop (noVNC / WebSocket RFB)',
       summary:
         'Transmisja ekranu maszyny wirtualnej Linux_Jedi przez natywnego klienta noVNC (@novnc/novnc) oraz proxy WebSocket RFB (/api/omega/vm-stream/ws). Serwer VNC musi wymagać hasła; adres WSS jest konfigurowany przez operatora.',
       components: [

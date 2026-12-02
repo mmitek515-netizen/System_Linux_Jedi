@@ -1,10 +1,11 @@
 import type { GlobalUiThemePresetId, OmegaSystemState } from './types';
 
-export const APP_FRONTEND_BUILD_VERSION = 'linux-jedi-v17.0.0';
-export const CURRENT_PROJECT_VERSION_ID = 'v17_0_linux_jedi_vm_client';
+export const APP_FRONTEND_BUILD_VERSION = 'linux-jedi-v18.0.0';
+export const CURRENT_PROJECT_VERSION_ID = 'v18_0_linux_jedi_vm_desktop';
 
 export type ProjectVersionId =
   | typeof CURRENT_PROJECT_VERSION_ID
+  | 'v17_0_linux_jedi_vm_client'
   | 'v16_0_linux_jedi_omni_sphere'
   | 'v15_google_spacetime_modernization'
   | 'v14_google_timeline_alpha9'
@@ -32,9 +33,31 @@ export interface ProjectVersionDescriptor {
 export const PROJECT_VERSIONS_CATALOG: readonly ProjectVersionDescriptor[] = [
   {
     id: CURRENT_PROJECT_VERSION_ID,
+    shortTag: 'v18.0 · VM DESKTOP',
+    title: 'Linux_Jedi v18.0 — VM Desktop',
+    subtitle: 'Cały interfejs jako pulpit VM · transmisja noVNC/RFB przez chroniony WSS',
+    brandTitle: 'Linux_Jedi',
+    brandVersion: 'v18.0 VM DESKTOP',
+    modulesVisualVersion: 'Linux_Jedi v18.0 · VM Desktop · noVNC · RFB/WSS',
+    themePreset: 'cyber_emerald',
+    primaryTab: 'remote_link',
+    projectCodes: [
+      'PROJECT-LINUX-JEDI-V18-VM-DESKTOP',
+      'PROJECT-OMEGA1-LIVE-VM-NOVNC-STREAM',
+    ],
+    highlights: [
+      'Cały ekran aplikacji jest dedykowany rzeczywistemu pulpitowi VM przez noVNC/RFB.',
+      'Obraz ekranu przechodzi przez chroniony proxy WebSocket; MCP nie transportuje klatek.',
+      'Operator jawnie rozpoczyna sesję, podając skonfigurowany endpoint WSS i hasło VNC.',
+    ],
+    summary:
+      'Linux_Jedi v18.0 jest dedykowanym widokiem pulpitu VM: połączenie noVNC/RFB przez uwierzytelniony proxy WSS zajmuje cały interfejs. Sesja wymaga jawnego uruchomienia przez operatora i hasła VNC; aplikacja nie uruchamia automatycznie tunelu SSH.',
+  },
+  {
+    id: 'v17_0_linux_jedi_vm_client',
     shortTag: 'v17.0 · VM CLIENT',
     title: 'Linux_Jedi v17.0 — Remote VM Client',
-    subtitle: 'Klient noVNC VM Linux_Jedi · chroniony strumień RFB/WSS · MCP do statusu',
+    subtitle: 'Poprzednia wersja klienta noVNC VM Linux_Jedi',
     brandTitle: 'Linux_Jedi',
     brandVersion: 'v17.0 VM CLIENT',
     modulesVisualVersion: 'Linux_Jedi v17.0 · noVNC · RFB/WSS · MCP status',
@@ -45,12 +68,11 @@ export const PROJECT_VERSIONS_CATALOG: readonly ProjectVersionDescriptor[] = [
       'PROJECT-OMEGA1-LIVE-VM-NOVNC-STREAM',
     ],
     highlights: [
-      'Klient pulpitu VM Linux_Jedi przez noVNC i chroniony proxy WebSocket RFB.',
+      'Poprzednia wersja klienta pulpitu VM przez noVNC i proxy WebSocket RFB.',
       'MCP służy do statusu; nie przenosi obrazu pulpitu.',
-      'Połączenie startuje na żądanie operatora; wymagany skonfigurowany adres WSS.',
+      'Migracja snapshotów v17.0 do dedykowanego widoku VM Desktop v18.0.',
     ],
-    summary:
-      'Linux_Jedi v17.0 jako klient pulpitu VM: obraz przez uwierzytelniony proxy RFB/WSS, a status systemu przez istniejący MCP. Nie uruchamia automatycznie połączenia ani tunelu SSH.',
+    summary: 'Linux_Jedi v17.0 — poprzedni klient pulpitu VM, zachowany dla zgodności snapshotów.',
   },
   {
     id: 'v16_0_linux_jedi_omni_sphere',

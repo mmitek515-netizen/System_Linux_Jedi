@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { buildOmega1VmStartupScript, maskVmStreamUrlForDisplay } from '../core/vmLiveStream';
-import type { OmegaSystemState } from '../core/types';
+import type { VmLiveStreamConfigState } from '../core/vmLiveStream';
 import { fetchWithOperatorToken } from '../utils/operatorFetch';
 
 export type VmLiveConnectionStatus = 'idle' | 'connecting' | 'connected' | 'error';
@@ -31,14 +31,15 @@ interface VmStreamStatusPayload {
 }
 
 interface VmLiveScreenViewportProps {
-  state: OmegaSystemState;
+  state: { vmLiveStream?: VmLiveStreamConfigState | null };
   compact?: boolean;
-  onStateUpdated?: (state: OmegaSystemState) => void;
+  fullScreen?: boolean;
 }
 
 export const VmLiveScreenViewport = memo(function VmLiveScreenViewport({
   state,
   compact = false,
+  fullScreen = false,
 }: VmLiveScreenViewportProps) {
   const savedEndpoint = state.vmLiveStream?.configuredEndpointUrl || '';
   const [endpointInput, setEndpointInput] = useState<string>(savedEndpoint);
@@ -53,7 +54,7 @@ export const VmLiveScreenViewport = memo(function VmLiveScreenViewport({
   const [serverMeta, setServerMeta] = useState<VmStreamStatusPayload | null>(null);
   const [savingConfig, setSavingConfig] = useState<boolean>(false);
   const [copiedScript, setCopiedScript] = useState<boolean>(false);
-  const [showSetupGuide, setShowSetupGuide] = useState<boolean>(!compact);
+  const [showSetupGuide, setShowSetupGuide] = useState<boolean>(!compact && !fullScreen);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const screenContainerRef = useRef<HTMLDivElement | null>(null);
@@ -296,7 +297,11 @@ export const VmLiveScreenViewport = memo(function VmLiveScreenViewport({
       id="vm-live-screen-viewport"
       data-testid="vm-live-screen-viewport"
       data-stream-status={status}
-      className="space-y-3"
+      className={
+        fullScreen
+          ? 'flex h-full min-h-0 flex-col gap-2 p-2'
+          : 'space-y-3'
+      }
     >
       {/* Top Connection & Stream Control Bar */}
       <div className="rounded-xl border border-amber-500/25 bg-[var(--omega-surface)] p-3.5">
@@ -462,19 +467,29 @@ export const VmLiveScreenViewport = memo(function VmLiveScreenViewport({
       <div
         ref={stageRef}
         className={`relative overflow-hidden rounded-xl border border-white/[0.08] bg-[#04070d] ${
-          compact ? 'min-h-[340px]' : 'min-h-[460px]'
+          fullScreen
+            ? 'min-h-0 flex-1'
+            : compact
+              ? 'min-h-[340px]'
+              : 'min-h-[460px]'
         }`}
       >
         <div
           ref={screenContainerRef}
           data-testid="novnc-live-screen"
           className={`h-full w-full ${
-            status === 'connected' ? (compact ? 'min-h-[340px]' : 'min-h-[460px]') : 'hidden'
-          }`}
+            status === 'connected'
+              ? fullScreen
+                ? ''
+                : compact
+                  ? 'min-h-[340px]'
+                  : 'min-h-[460px]'
+              : 'hidden'
+          } ${fullScreen ? 'absolute inset-0' : ''}`}
         />
 
         {status !== 'connected' && (
-          <div className="flex h-full min-h-[340px] flex-col justify-between gap-4 p-5">
+          <div className={`flex h-full flex-col justify-between gap-4 overflow-y-auto p-5 ${fullScreen ? 'min-h-0' : 'min-h-[340px]'}`}>
             <div className="max-w-2xl space-y-2">
               <div className="inline-flex items-center gap-2 font-mono text-[11px] font-semibold text-amber-300">
                 <Terminal className="h-3.5 w-3.5" />

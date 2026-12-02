@@ -1,11 +1,11 @@
 {
-  "name": "Linux_Jedi v17.0",
-  "description": "Linux_Jedi v17.0 VM Client — klient pulpitu VM przez noVNC i chroniony WebSocket",
+  "name": "Linux_Jedi v18.0",
+  "description": "Linux_Jedi v18.0 VM Desktop — cały interfejs jako pulpit VM przez noVNC i chroniony WebSocket",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "OPERATOR_AUTHENTICATED_DIAGNOSTICS",
     "READ_ONLY_LINUX_JEDI_MCP",
-    "NOVNC_VM_DESKTOP_CLIENT",
+    "FULLSCREEN_NOVNC_VM_DESKTOP",
     "ZERO_AI_LOCKDOWN",
     "NO_BACKGROUND_TASKS"
   ]

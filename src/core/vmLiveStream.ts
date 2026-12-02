@@ -90,6 +90,13 @@ export function validateVmStreamEndpointUrl(
     return { ok: false, error: 'Nie umieszczaj loginu ani hasła w adresie URL — użyj pola hasła sesji.' };
   }
 
+  if (parsed.search || parsed.hash) {
+    return {
+      ok: false,
+      error: 'Parametry zapytania i fragmenty URL są niedozwolone; nie umieszczaj tokenów ani sekretów w adresie.',
+    };
+  }
+
   if (parsed.protocol !== 'wss:' && parsed.protocol !== 'ws:') {
     return { ok: false, error: 'Dozwolony jest wyłącznie protokół WebSocket (wss://).' };
   }
