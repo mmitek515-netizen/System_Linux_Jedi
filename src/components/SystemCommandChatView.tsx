@@ -196,10 +196,10 @@ export function SystemCommandChatView({
                 className="inline-flex items-center gap-1 rounded border border-emerald-400/50 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-300"
               >
                 <Lock className="h-2.5 w-2.5" />
-                {isStrictZeroAi ? 'TYLKO SYSTEM LINUX_JEDI · 0 AI · v16.0' : 'SWOBODNA ROZMOWA · RING-0 + AI'}
+                {isStrictZeroAi ? 'LINUX_JEDI CLIENT · 0 AI' : 'SYSTEM · SSH/MCP'}
               </span>
               <span className="font-display text-xs font-bold tracking-tight text-white sm:text-sm">
-                System <code className="font-mono text-emerald-300">Linux_Jedi</code> (Sfera Radialna v16.0 · <code className="font-mono text-cyan-300">0.008ms</code>)
+                Linux_Jedi Client <code className="font-mono text-cyan-300">v19</code>
               </span>
               <span className="hidden items-center gap-1 rounded border border-cyan-400/35 bg-cyan-500/10 px-2 py-0.5 font-mono text-[10px] text-cyan-200 md:inline-flex">
                 <ShieldCheck className="h-2.5 w-2.5" />

@@ -22,6 +22,19 @@ export interface HyperspatialTransmissionSpec {
   };
 }
 
+export const HYPERSPATIAL_EMERGENCY_BAND_LABEL = 'GLOBAL HX-ALARM · 957–968 GHz';
+
+export function isGlobalHyperspatialAlarmMessage(msg: ChatTurnMessage): boolean {
+  if (msg.channelId !== 'monitor') return false;
+  if (msg.id.startsWith('civ-') || msg.intentCategory?.startsWith('civilian_')) return false;
+  return (
+    msg.role === 'operator' ||
+    msg.aiPersonaId === 'hyperspatial_broadcast' ||
+    msg.intentCategory?.startsWith('hyperspatial_emergency_') === true ||
+    msg.id.startsWith('hyper-rx-')
+  );
+}
+
 export const HYPERSPATIAL_EMERGENCY_TRANSMISSIONS: HyperspatialTransmissionSpec[] = [
   {
     id: 'helios-4',
@@ -54,22 +67,6 @@ export const HYPERSPATIAL_EMERGENCY_TRANSMISSIONS: HyperspatialTransmissionSpec[
       'Rozpoczynamy zdalną stabilizację przekaźnika ORION-BETA-7 i skan pasma pHz.',
     ],
     telemetryMetrics: { crewOrSouls: 26, oxygenReserveHrs: 48, hullIntegrityPct: 91 },
-  },
-  {
-    id: 'kepler-9',
-    callsign: 'Stacja Orbitalna KEPLER-9',
-    sector: 'Punkt Lagrange’a L4 · Ziemska Strefa Zewnętrzna',
-    frequencyGHz: 959.2,
-    severity: 'INFO',
-    beaconCode: 'BEACON-PRIORITY-207',
-    title: 'Prośba o pilną synchronizację kryptograficzną kluczy DQST i medykamentów',
-    body:
-      'Stacja Badawcza KEPLER-9 wywołuje Centrum Floty Ziemskiej. Nasz moduł łączności kwantowej wymaga odświeżenia kluczy ML-KEM-1024 po restarcie zasilania pomocniczego, a sektor kwarantanny prosi o okno dokowania dla transportu kriogenicznego.',
-    followUpReplies: [
-      'KEPLER-9, przydzielamy okno dokowania i wysyłamy świeże klucze sesyjne Ring-0.',
-      'Potwierdzam odbiór, KEPLER-9 — podajcie priorytet ładunku i stan reaktorów pomocniczych.',
-    ],
-    telemetryMetrics: { crewOrSouls: 64, oxygenReserveHrs: 72, hullIntegrityPct: 97 },
   },
   {
     id: 'svl-118',
@@ -118,22 +115,6 @@ export const HYPERSPATIAL_EMERGENCY_TRANSMISSIONS: HyperspatialTransmissionSpec[
       'Podajcie odczyty sejsmiczne i status załogi w sektorze śluz.',
     ],
     telemetryMetrics: { crewOrSouls: 92, oxygenReserveHrs: 24, hullIntegrityPct: 81 },
-  },
-  {
-    id: 'vega-12',
-    callsign: 'Frachtowiec Kwarcowy VEGA-12',
-    sector: 'Trasa Ziemia–Europa · Węzeł Jowiszowy',
-    frequencyGHz: 963.1,
-    severity: 'INFO',
-    beaconCode: 'RELAY-LINK-772',
-    title: 'Przekazanie telemetrii magnetosfery i prośba o przelot tranzytowy',
-    body:
-      'Frachtowiec VEGA-12 przechodzi przez pas radiacyjny Jowisza z ładunkiem izotopów dla biokopuł orbitalnych. Prosimy mostek Linux_JEDI o potwierdzenie okna czasoprzestrzennego oraz bieżący raport osłon sektora.',
-    followUpReplies: [
-      'VEGA-12, potwierdzamy czyste okno tranzytowe i aktywną tarczę 960 GHz na podejściu.',
-      'Prześlijcie stan kontenerów kriogenicznych przed wejściem na orbitę geostacjonarną.',
-    ],
-    telemetryMetrics: { crewOrSouls: 14, oxygenReserveHrs: 60, hullIntegrityPct: 95 },
   },
   {
     id: 'l2-bastion',
@@ -369,6 +350,7 @@ export function buildHyperspatialBroadcastMessage(params: {
   sequenceNum?: number;
   underRescue?: boolean;
   dynamicTelemetryNote?: string;
+  source?: 'MCP' | 'SSH' | 'HYBRID';
 }): ChatTurnMessage {
   const { spec, sequenceNum, underRescue, dynamicTelemetryNote, fleetCount } = params;
   const ts = params.timestampIso || new Date().toISOString();
@@ -411,6 +393,14 @@ export function buildHyperspatialBroadcastMessage(params: {
       actionType: 'fleet_sync',
       tone: underRescue ? 'cyan' : 'rose',
     },
+    {
+      id: `hyper-dialog-long-${spec.id}`,
+      label: 'Kontynuuj dialog',
+      kind: 'prompt',
+      payload: `@${spec.callsign} Nawiązujemy długą dwukierunkową transmisję z mostka OMEGA-1. Potwierdźcie numer odczytu, stan załogi, tlen, reaktor, integrację kadłuba i następny krok ratunkowy.`,
+      actionType: 'fleet_sync',
+      tone: 'cyan',
+    },
   ];
 
   const mainNarrative = underRescue
@@ -429,7 +419,7 @@ export function buildHyperspatialBroadcastMessage(params: {
     aiPersonaId: 'hyperspatial_broadcast',
     channelId: 'monitor',
     timestamp: ts,
-    text: `${mainNarrative}\n\n• **Sektor:** ${spec.sector}\n• **Kod alarmu:** \`${spec.beaconCode}\` · **Pasmo:** \`${freqDisplay} GHz\`${liveCycleTag}${telemetryLine}\n• **Status:** ${statusLine}`,
+    text: `${mainNarrative}\n\n• **Sektor:** ${spec.sector}\n• **Kod alarmu:** \`${spec.beaconCode}\` · **Pasmo:** \`${HYPERSPATIAL_EMERGENCY_BAND_LABEL}\` · **Nośna:** \`${freqDisplay} GHz\`${liveCycleTag}${telemetryLine}\n• **Status:** ${statusLine}`,
     intentCategory: 'hyperspatial_emergency_broadcast',
     model: `Hyper-Spatial Auto-RX · ${freqDisplay} GHz`,
     executionMs: 0.4,
@@ -441,8 +431,9 @@ export function buildHyperspatialBroadcastMessage(params: {
       shipName: spec.callsign,
       title: underRescue ? `${spec.beaconCode} · Ratunek w toku` : `${spec.beaconCode} · ${spec.title}`,
       message: spec.sector,
-      metricLabel: 'Pasmo RX',
+      metricLabel: 'Pasmo globalnego alarmu',
       metricValue: `${freqDisplay} GHz`,
+      source: params.source,
     },
     interactiveActions: actions,
     quickReplies: spec.followUpReplies.slice(0, 2),
@@ -476,6 +467,8 @@ export function buildAutoHyperspatialLiveTransmission(params: {
   recentMonitorMessages?: ChatTurnMessage[];
   rescueMissionsActive?: string[];
   timestampIso?: string;
+  dynamicTelemetryNote?: string;
+  source?: 'MCP' | 'SSH' | 'HYBRID';
 }): { spec: HyperspatialTransmissionSpec; message: ChatTurnMessage; nextCursor: number } {
   const total = HYPERSPATIAL_EMERGENCY_TRANSMISSIONS.length;
   const normalized = Math.max(0, Math.floor(params.cursor));
@@ -519,7 +512,9 @@ export function buildAutoHyperspatialLiveTransmission(params: {
 
   // Guarantee non-duplicate body signature across recent alerts
   let effectiveSeq = sequenceNum;
-  let dynamicTelemetryNote = formatDynamicTelemetryNote(chosen.spec, effectiveSeq, chosen.underRescue);
+  let dynamicTelemetryNote =
+    params.dynamicTelemetryNote ||
+    formatDynamicTelemetryNote(chosen.spec, effectiveSeq, chosen.underRescue);
   let candidateMsg = buildHyperspatialBroadcastMessage({
     spec: chosen.spec,
     fleetCount: params.fleetCount,
@@ -528,6 +523,7 @@ export function buildAutoHyperspatialLiveTransmission(params: {
     sequenceNum: effectiveSeq,
     underRescue: chosen.underRescue,
     dynamicTelemetryNote,
+    source: params.source,
   });
 
   let guardAttempt = 0;
@@ -543,6 +539,7 @@ export function buildAutoHyperspatialLiveTransmission(params: {
       sequenceNum,
       underRescue: chosen.underRescue,
       dynamicTelemetryNote: `${dynamicTelemetryNote} · Sektor skanu #${sequenceNum + guardAttempt}`,
+      source: params.source,
     });
   }
 

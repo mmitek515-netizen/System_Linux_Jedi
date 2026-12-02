@@ -323,6 +323,7 @@ export interface FleetNotification {
   metricLabel?: string;
   metricValue?: string;
   resolved?: boolean;
+  source?: 'MCP' | 'SSH' | 'HYBRID';
 }
 
 export interface SreAgentStatus {
@@ -665,7 +666,7 @@ export interface ChatProgressBarItem {
   commandPrompt?: string;
 }
 
-export type ChatChannelId = 'private' | 'monitor' | 'all';
+export type ChatChannelId = 'private' | 'monitor' | 'broadcast' | 'all';
 export type AiResponderId = 'jyn' | 'si_sphere' | 'ultima' | 'dual_core' | (string & {});
 
 export type CustomAiAccentColor = 'emerald' | 'cyan' | 'purple' | 'rose' | 'amber' | 'sky';

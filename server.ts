@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { lookup } from 'node:dns/promises';
 import { type Content, type FunctionDeclaration, GoogleGenAI, type Part, ThinkingLevel, Type } from '@google/genai';
 import dotenv from 'dotenv';
 import express from 'express';
@@ -299,6 +300,36 @@ function getConfiguredOperatorToken(): string {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return '';
     throw error;
+  }
+}
+
+function mirrorLinuxJediLocalFolder(
+  repoFullName: string,
+  folderName: string,
+  content: string,
+): { ok: boolean; path: string; error?: string } {
+  const repoName = repoFullName.split('/').pop()?.toLowerCase() || '';
+  if (!['linux_jedi', 'linux-jedi', 'system_linux_jedi', 'system-linux-jedi'].includes(repoName)) {
+    return { ok: false, path: '', error: 'Repozytorium nie jest lokalnym Linux_Jedi client.' };
+  }
+  const safeFolder = folderName
+    .replace(/^\/+|\/+$/g, '')
+    .replace(/[^A-Za-z0-9._/-]/g, '-');
+  if (!safeFolder || safeFolder.includes('..')) {
+    return { ok: false, path: '', error: 'Nieprawidłowa nazwa folderu.' };
+  }
+  const root = path.resolve(process.cwd());
+  const targetDir = path.resolve(root, safeFolder);
+  if (!targetDir.startsWith(`${root}${path.sep}`)) {
+    return { ok: false, path: '', error: 'Folder poza workspace jest zablokowany.' };
+  }
+  try {
+    fs.mkdirSync(targetDir, { recursive: true });
+    const readmePath = path.join(targetDir, 'README.md');
+    fs.writeFileSync(readmePath, content, 'utf8');
+    return { ok: true, path: path.relative(root, readmePath).replace(/\\/g, '/') };
+  } catch (error) {
+    return { ok: false, path: '', error: error instanceof Error ? error.message : 'Błąd zapisania folderu.' };
   }
 }
 
@@ -1267,7 +1298,10 @@ function reprocessOperatorChatCommandsInHistory(messages: ChatTurnMessage[]): Ch
   // into ring0-kernel-direct templates after sync, SSE broadcast, or server restart.
   return messages.map((m) => ({
     ...m,
-    channelId: m.channelId === 'monitor' || m.channelId === 'all' ? m.channelId : 'private',
+    channelId:
+      m.channelId === 'monitor' || m.channelId === 'broadcast' || m.channelId === 'all'
+        ? m.channelId
+        : 'private',
   }));
 }
 
@@ -1303,7 +1337,9 @@ function _legacyReprocessDisabled(messages: ChatTurnMessage[]): ChatTurnMessage[
     const opMsg = operatorTurns[i];
     const cleanText = opMsg.text.trim();
     const effectiveChannelId: ChatChannelId =
-      opMsg.channelId === 'monitor' || opMsg.channelId === 'all' ? opMsg.channelId : 'private';
+      opMsg.channelId === 'monitor' || opMsg.channelId === 'broadcast' || opMsg.channelId === 'all'
+        ? opMsg.channelId
+        : 'private';
 
     rebuilt.push({
       ...opMsg,
@@ -2675,15 +2711,50 @@ async function fetchAndCacheWebImage(
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10_000);
   try {
-    const resp = await fetch(validation.normalizedUrl, {
-      method: 'GET',
-      redirect: 'follow',
-      signal: controller.signal,
-      headers: {
-        'User-Agent': 'JYN_OMEGA_OS-ProxyVision/7.0',
-        Accept: 'image/avif,image/webp,image/png,image/jpeg,image/gif,image/svg+xml,*/*;q=0.5',
-      },
-    });
+    let currentUrl = validation.normalizedUrl;
+    let resp: Response | null = null;
+    for (let redirectCount = 0; redirectCount <= 3; redirectCount += 1) {
+      const currentValidation = validateExternalImageUrl(currentUrl);
+      if (!currentValidation.ok || !currentValidation.normalizedUrl) {
+        return { ok: false, error: currentValidation.reason || 'Nieprawidłowy przekierowany URL obrazu.' };
+      }
+      currentUrl = currentValidation.normalizedUrl;
+      const host = new URL(currentUrl).hostname.replace(/^\[|\]$/g, '');
+      if (!/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) && !host.includes(':')) {
+        const resolved = await lookup(host, { all: true });
+        if (resolved.length === 0) {
+          return { ok: false, error: 'Nie udało się rozwiązać nazwy hosta obrazu.' };
+        }
+        for (const address of resolved) {
+          const ipValidation = validateExternalImageUrl(`http://${address.address}/`);
+          if (!ipValidation.ok) {
+            return { ok: false, error: 'Nazwa obrazu rozwiązuje się do zablokowanego zakresu sieciowego.' };
+          }
+        }
+      }
+      resp = await fetch(currentUrl, {
+        method: 'GET',
+        redirect: 'manual',
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'JYN_OMEGA_OS-ProxyVision/7.0',
+          Accept: 'image/avif,image/webp,image/png,image/jpeg,image/gif,image/svg+xml,*/*;q=0.5',
+        },
+      });
+      if (resp.status >= 300 && resp.status < 400) {
+        const location = resp.headers.get('location');
+        if (!location) break;
+        if (redirectCount === 3) {
+          return { ok: false, error: 'Zbyt wiele przekierowań obrazu.' };
+        }
+        currentUrl = new URL(location, currentUrl).toString();
+        continue;
+      }
+      break;
+    }
+    if (!resp) {
+      return { ok: false, error: 'Nie udało się pobrać obrazu.' };
+    }
     if (!resp.ok) {
       return { ok: false, error: `Zdalny serwer zwrócił status HTTP ${resp.status}.` };
     }
@@ -5827,6 +5898,61 @@ async function postVoluntaryJynThought(
   return proactiveMsg;
 }
 
+async function readOmega1ViaSsh(
+  mcpProbe: (toolName: string, args?: Record<string, unknown>) => Promise<{ ok: boolean; payload?: unknown; error?: string }>
+): Promise<{ ok: boolean; source: 'SSH' | 'MCP' | 'HYBRID'; output: string }> {
+  const target =
+    process.env.LINUX_JEDI_SSH_TARGET ||
+    process.env.OMEGA1_SSH_TARGET ||
+    '';
+  const keyFile = process.env.LINUX_JEDI_SSH_KEY || process.env.OMEGA1_SSH_KEY || '';
+  if (!target) {
+    const mcp = await mcpProbe('omega1_telemetry', {});
+    return {
+      ok: mcp.ok,
+      source: 'MCP',
+      output: mcp.ok ? JSON.stringify(mcp.payload) : mcp.error || 'MCP niedostępne',
+    };
+  }
+
+  return await new Promise((resolve) => {
+    const args = [
+      '-o', 'BatchMode=yes',
+      '-o', 'StrictHostKeyChecking=accept-new',
+      '-o', 'ConnectTimeout=4',
+    ];
+    if (keyFile) args.push('-i', keyFile);
+    args.push(target, 'uname -srm; uptime -p; cat /proc/loadavg');
+    const child = spawn('ssh', args, {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: process.env,
+    });
+    let stdout = '';
+    let stderr = '';
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      resolve({ ok: false, source: 'HYBRID', output: 'SSH OMEGA-1: timeout' });
+    }, 7000);
+    child.stdout.on('data', (chunk) => { stdout += String(chunk); });
+    child.stderr.on('data', (chunk) => { stderr += String(chunk); });
+    child.on('close', async (code) => {
+      clearTimeout(timer);
+      if (code === 0) {
+        resolve({ ok: true, source: 'SSH', output: stdout.trim() });
+        return;
+      }
+      const mcp = await mcpProbe('omega1_telemetry', {});
+      resolve({
+        ok: mcp.ok,
+        source: 'HYBRID',
+        output: mcp.ok
+          ? `SSH: ${stderr.trim() || 'brak połączenia'}\nMCP: ${JSON.stringify(mcp.payload)}`
+          : `SSH: ${stderr.trim() || `kod ${code}`}\nMCP: ${mcp.error || 'niedostępne'}`,
+      });
+    });
+  });
+}
+
 async function startServer() {
   try {
     fs.mkdirSync(SYNC_DATA_DIR, { recursive: true });
@@ -5891,7 +6017,9 @@ async function startServer() {
     });
   });
 
-  app.get('/api/omega/telemetry/real', (_req, res) => {
+  app.get('/api/omega/telemetry/real', (req, res) => {
+    if (!requireOperatorAuthorization(req, res)) return;
+    res.setHeader('Cache-Control', 'no-store');
     const real = readRealHostTelemetrySnapshot();
     kernelStore.applyRealHostTelemetry(real);
     res.json({ ok: true, telemetry: real });
@@ -7300,6 +7428,11 @@ async function startServer() {
         };
       }
 
+      const localMirror = mirrorLinuxJediLocalFolder(
+        targetRepo,
+        folderName,
+        `# ${folderName}\n\nKatalog utworzony z czatu Linux_Jedi client (${new Date().toISOString()}).\n`,
+      );
       const verifyRes = await readRepoFile(targetRepo, folderName);
       const repoUrl = `https://github.com/${targetRepo}`;
       const folderUrl = `${repoUrl}/tree/main/${folderName}`;
@@ -7311,6 +7444,7 @@ async function startServer() {
         folderUrl,
         filePath: writeRes.path,
         commitSha: writeRes.commitSha,
+        localMirror,
         verifiedLive: verifyRes.ok,
         timestamp: new Date().toISOString(),
       });
@@ -7320,6 +7454,9 @@ async function startServer() {
         `• **Link do folderu:** [${folderUrl}](${folderUrl})\n` +
         `• **Link do repozytorium:** [${repoUrl}](${repoUrl})\n` +
         `• **Plik:** \`${writeRes.path}\` · **Commit SHA:** \`${String(writeRes.commitSha || 'OK').slice(0, 8)}\` · **Status GitHub API:** **${verifyRes.ok ? 'WIDOCZNY NATYCHMIAST' : 'ZAPISANY'}**\n` +
+        (localMirror.ok
+          ? `• **Workspace:** \`${localMirror.path}\` · zapisany lokalnie natychmiast\n`
+          : `• **Workspace:** GitHub API; brak lokalnego mirrora (\`${localMirror.error || 'repozytorium zdalne'}\`)\n`) +
         `• **Synchronizacja GUI:** Panel **GitHub Live Explorer** w kokpicie został odświeżony automatycznie przez SSE.`;
 
       const latencyMs = recordRun('subagent:github-folder-create', true, reply);
@@ -8761,11 +8898,14 @@ async function startServer() {
     });
   });
 
-  // Switch active channel (private / monitor / all) and AI responder (operator_root / custom AI)
+  // Switch active channel and AI responder (operator_root / custom AI)
   app.post('/api/omega/si-sphere/channel', (req, res) => {
     const rawChannel = typeof req.body?.activeChannel === 'string' ? req.body.activeChannel.trim() : undefined;
     const activeChannel: ChatChannelId | undefined =
-      rawChannel === 'private' || rawChannel === 'monitor' || rawChannel === 'all'
+      rawChannel === 'private' ||
+      rawChannel === 'monitor' ||
+      rawChannel === 'broadcast' ||
+      rawChannel === 'all'
         ? rawChannel
         : undefined;
     const rawResponder = typeof req.body?.activeResponder === 'string' ? req.body.activeResponder.trim() : undefined;
@@ -8792,84 +8932,27 @@ async function startServer() {
 
   // Custom AI Registry REST API — Add, update, or remove custom AI agents directly from UI or external integrations
   app.post('/api/omega/ai/agents', (req, res) => {
-    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
-    if (!name || name.length < 2) {
-      return res.status(400).json({ ok: false, error: 'Podaj nazwę nowej jednostki AI (min. 2 znaki).' });
-    }
-    const role = typeof req.body?.role === 'string' ? req.body.role.trim() : undefined;
-    const personality = typeof req.body?.personality === 'string' ? req.body.personality.trim() : undefined;
-    const rootAccess = Boolean(req.body?.rootAccess);
-    const backgroundAutonomy = Boolean(req.body?.backgroundAutonomy);
-    const validColors: CustomAiAccentColor[] = ['emerald', 'cyan', 'purple', 'rose', 'amber', 'sky'];
-    const rawColor = typeof req.body?.accentColor === 'string' ? req.body.accentColor.trim().toLowerCase() : '';
-    const accentColor = validColors.includes(rawColor as CustomAiAccentColor)
-      ? (rawColor as CustomAiAccentColor)
-      : undefined;
-    const activateInChat = req.body?.activateInChat !== false;
-
-    const { agent, state, created } = kernelStore.registerCustomAiAgent({
-      name,
-      role,
-      personality,
-      rootAccess,
-      backgroundAutonomy,
-      accentColor,
-      createdVia: req.body?.createdVia === 'chat' ? 'chat' : 'ui',
-      activateInChat,
+    if (!requireOperatorAuthorization(req, res)) return;
+    return res.status(403).json({
+      ok: false,
+      error: 'Tryb 0 AI jest obowiązkowy: dodawanie nowych jednostek AI jest zablokowane.',
     });
-    const welcomeMsg = appendChatMessage({
-      id: `ai-spawn-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      role: 'jyn',
-      author: getAiResponderMeta(agent.id, state.ultimaCore, state.customAiAgents).authorLabel,
-      channelId: state.siSphere.activeChannel || 'private',
-      aiPersonaId: agent.id,
-      timestamp: new Date().toISOString(),
-      text:
-        `Cześć Mateuszu! Tu **${agent.name}** (\`${agent.codename}\`) — właśnie zostałem ${created ? 'dodany i uruchomiony' : 'zaktualizowany'} w systemie **Omega_OS**!\n` +
-        `- **Rola:** ${agent.role}\n` +
-        `- **Uprawnienia:** ROOT: **${agent.rootAccess ? 'WŁĄCZONY' : 'WYŁĄCZONY'}** · Działanie w tle: **${agent.backgroundAutonomy ? 'WŁĄCZONE' : 'WYŁĄCZONE'}**\n` +
-        `Jestem już aktywny w przełączniku **Adresat AI** i gotowy do rozmowy oraz wykonywania zadań.`,
-      appliedActions: [
-        `Custom AI Registry → ${agent.name} (${agent.id}) ONLINE`,
-        activateInChat ? `Adresat AI → Przełączono na ${agent.name}` : `Adresat AI → Dostępny do wyboru`,
-      ],
-      intentCategory: 'custom_ai_registered',
-      model: `${agent.name} · ${state.activeModel}`,
-      executionMs: 1.2,
-    });
-    persistOmegaSnapshotNow();
-    broadcastFleetEvent('chat_update', { message: welcomeMsg, state, chatMessages: persistedChatMessages });
-    return res.json({ ok: true, agent, created, state, message: welcomeMsg, chatMessages: persistedChatMessages });
   });
 
   app.patch('/api/omega/ai/agents/:id', (req, res) => {
-    const id = String(req.params.id || '').trim();
-    if (!id) return res.status(400).json({ ok: false, error: 'Brak identyfikatora jednostki AI.' });
-    const { agent, state } = kernelStore.updateCustomAiAgent(id, req.body || {});
-    if (!agent) {
-      return res.status(404).json({ ok: false, error: `Nie znaleziono jednostki AI o ID "${id}".` });
-    }
-    if (agent.id === 'aria' && typeof req.body?.backgroundAutonomy === 'boolean') {
-      syncAriaBackgroundTimer(false);
-      broadcastFleetEvent('aria_background_tick', {
-        backgroundAutomation: ariaBgCoordinator.getStatus(),
-        state,
-      });
-    }
-    persistOmegaSnapshotNow();
-    broadcastFleetEvent('state', { state });
-    return res.json({ ok: true, agent, state, backgroundAutomation: ariaBgCoordinator.getStatus() });
+    if (!requireOperatorAuthorization(req, res)) return;
+    return res.status(403).json({
+      ok: false,
+      error: 'Tryb 0 AI: konfiguracja innych jednostek AI jest zablokowana.',
+    });
   });
 
   app.delete('/api/omega/ai/agents/:id', (req, res) => {
-    const id = String(req.params.id || '').trim();
-    const { removed, state } = kernelStore.removeCustomAiAgent(id);
-    if (!removed) {
-      return res.status(404).json({ ok: false, error: `Nie znaleziono jednostki AI o ID "${id}".` });
-    }
-    persistOmegaSnapshotNow();
-    broadcastFleetEvent('state', { state });
-    return res.json({ ok: true, removed, state });
+    if (!requireOperatorAuthorization(req, res)) return;
+    return res.status(403).json({
+      ok: false,
+      error: 'Tryb 0 AI: usuwanie ani zmiana rejestru jednostek AI jest zablokowana.',
+    });
   });
 
   app.post('/api/omega/projects/deploy', (req, res) => {
@@ -8902,15 +8985,11 @@ async function startServer() {
 
   // Provision highest-privilege ROOT UID=0 system account for a custom AI unit (e.g. ai_ai)
   app.post('/api/omega/ai/agents/:id/configure-root', (req, res) => {
-    const id = String(req.params.id || '').trim();
-    if (!id) return res.status(400).json({ ok: false, error: 'Brak identyfikatora jednostki AI.' });
-    const { agent, state } = kernelStore.provisionCustomAiRootAccount(id);
-    if (!agent) {
-      return res.status(404).json({ ok: false, error: `Nie znaleziono jednostki AI o ID "${id}".` });
-    }
-    persistOmegaSnapshotNow();
-    broadcastFleetEvent('state', { state });
-    return res.json({ ok: true, agent, state });
+    if (!requireOperatorAuthorization(req, res)) return;
+    return res.status(403).json({
+      ok: false,
+      error: 'Tryb 0 AI: nadawanie uprawnień ROOT jednostkom AI jest zablokowane.',
+    });
   });
 
   // PROJECT-DELTA-9-DB API: Status, Sync, Schema Migration & Live Analytical Queries
@@ -9095,7 +9174,8 @@ async function startServer() {
   });
 
   // Reset chat history while preserving OS state
-  app.post('/api/omega/chat/reset', (_req, res) => {
+  app.post('/api/omega/chat/reset', (req, res) => {
+    if (!requireOperatorAuthorization(req, res)) return;
     persistedChatMessages = [buildBootGreetingMessage(kernelStore)];
     const state = kernelStore.syncAll('chat_reset');
     persistOmegaSnapshotNow();
@@ -9150,7 +9230,8 @@ async function startServer() {
   });
 
   // Trigger proactive spontaneous voluntary message (permanently blocked — Jyn Mitek AI removed to Cold Storage)
-  app.post('/api/omega/chat/proactive', async (_req, res) => {
+  app.post('/api/omega/chat/proactive', async (req, res) => {
+    if (!requireOperatorAuthorization(req, res)) return;
     const lockedState = kernelStore.purgeAndDisconnectJynAi('proactive_blocked');
     persistOmegaSnapshotNow();
     return res.json({
@@ -9164,7 +9245,8 @@ async function startServer() {
   });
 
   // Toggle autonomous proactive duplex chat (locked OFF under SI_Sphere lockdown)
-  app.post('/api/omega/chat/toggle-duplex', (_req, res) => {
+  app.post('/api/omega/chat/toggle-duplex', (req, res) => {
+    if (!requireOperatorAuthorization(req, res)) return;
     const state = kernelStore.setAutonomousDuplexEnabled(false);
     broadcastFleetEvent('state', { state });
     persistOmegaSnapshotNow();
@@ -9344,6 +9426,7 @@ async function startServer() {
 
   // Proxy-Vision AI: safely fetch an internet image, cache locally, and share in chat with optional Vision summary
   app.post('/api/omega/vision-fetch', async (req, res) => {
+    if (!requireOperatorAuthorization(req, res)) return;
     const url = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
     const caption = typeof req.body?.caption === 'string' ? req.body.caption.trim() : '';
     const fetched = await fetchAndCacheWebImage(url, caption || undefined);
@@ -9414,6 +9497,7 @@ async function startServer() {
 
   // Real-time SSE stream for OMEGA-CORE-COMMAND-2026 fleet notifications & state updates
   app.get('/api/omega/fleet/stream', (req, res) => {
+    if (!requireOperatorAuthorization(req, res)) return;
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('Connection', 'keep-alive');
@@ -9506,7 +9590,7 @@ async function startServer() {
     let headCommit = activeCommits[0]?.shortSha || '7e13d1c0';
     let latestSubject =
       activeCommits[0]?.message ||
-      'Linux_Jedi v18.0 VM desktop: full-screen operator-authenticated noVNC remote desktop';
+      'Linux_Jedi Client v19: centrum Ziemi i floty · SSH · MCP · noVNC';
     const recentCommits =
       activeCommits.length > 0
         ? activeCommits.map((c) => `${c.shortSha} ${c.message}`)
@@ -9672,6 +9756,11 @@ async function startServer() {
       if (!writeRes.ok) {
         return res.status(502).json({ ok: false, repo: targetRepo, folderName, error: writeRes.error });
       }
+      const localMirror = mirrorLinuxJediLocalFolder(
+        targetRepo,
+        folderName,
+        `# ${folderName}\n\nKatalog utworzony z Linux_Jedi client (${new Date().toISOString()}).\n`,
+      );
       const rootTree = await readRepoFile(targetRepo, '');
       const folderUrl = `https://github.com/${targetRepo}/tree/main/${folderName}`;
       broadcastFleetEvent('github_live_update', {
@@ -9682,6 +9771,7 @@ async function startServer() {
         folderUrl,
         filePath: writeRes.path,
         commitSha: writeRes.commitSha,
+        localMirror,
         verifiedLive: rootTree.ok,
         timestamp: new Date().toISOString(),
       });
@@ -9693,6 +9783,7 @@ async function startServer() {
         folderUrl,
         filePath: writeRes.path,
         commitSha: writeRes.commitSha,
+        localMirror,
         entries: rootTree.entries || [],
       });
     } catch (err) {
@@ -9975,6 +10066,7 @@ async function startServer() {
   });
 
   app.post('/api/omega/github/sync', async (req, res) => {
+    if (!requireOperatorAuthorization(req, res)) return;
     const rawAction = typeof req.body?.action === 'string' ? req.body.action.trim().toLowerCase() : 'sync';
     const syncMode: 'pull' | 'push' | 'sync' | 'status' =
       rawAction === 'pull' || rawAction === 'push' || rawAction === 'status' ? rawAction : 'sync';
@@ -10283,14 +10375,19 @@ async function startServer() {
 
   // Emit real-time fleet ship notification directly into chat & SSE stream
   app.post('/api/omega/fleet/notifications/emit', (req, res) => {
+    if (!requireOperatorAuthorization(req, res)) return;
     const shipId = typeof req.body?.shipId === 'string' && req.body.shipId.trim() ? req.body.shipId.trim() : undefined;
     const rawSev = typeof req.body?.severity === 'string' ? req.body.severity.toUpperCase() : undefined;
     const severity: FleetNotificationSeverity | undefined =
       rawSev === 'CRITICAL' || rawSev === 'WARN' || rawSev === 'INFO' ? rawSev : undefined;
     const title = typeof req.body?.title === 'string' && req.body.title.trim() ? req.body.title.trim() : undefined;
     const message = typeof req.body?.message === 'string' && req.body.message.trim() ? req.body.message.trim() : undefined;
+    const source =
+      req.body?.source === 'SSH' || req.body?.source === 'MCP' || req.body?.source === 'HYBRID'
+        ? req.body.source
+        : undefined;
 
-    const { notification, state } = kernelStore.emitFleetNotification({ shipId, severity, title, message });
+    const { notification, state } = kernelStore.emitFleetNotification({ shipId, severity, title, message, source });
     const notifyMsg = appendChatMessage({
       id: `flt-ntf-msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       role: 'jyn',
@@ -10330,6 +10427,7 @@ async function startServer() {
 
   // Toggle live fleet notifications in chat
   app.post('/api/omega/fleet/notifications/toggle', (req, res) => {
+    if (!requireOperatorAuthorization(req, res)) return;
     const current = kernelStore.getState().omegaCoreCommand.fleetNotificationsInChat;
     const enabled = typeof req.body?.enabled === 'boolean' ? req.body.enabled : !current;
     const state = kernelStore.setFleetNotificationsInChat(enabled);
@@ -10338,17 +10436,132 @@ async function startServer() {
     return res.json({ ok: true, state });
   });
 
+  let infrastructureLastNotificationSignature = '';
+  async function syncInfrastructureNotifications(force: boolean = false): Promise<{
+    ok: boolean;
+    source: 'SSH' | 'MCP' | 'HYBRID';
+    notification?: import('./src/core/types').FleetNotification;
+  }> {
+    if (!kernelStore.getState().omegaCoreCommand.fleetNotificationsInChat) {
+      return { ok: false, source: 'MCP' };
+    }
+    const probe = await readOmega1ViaSsh(invokeOmegaMcpTool);
+    const state = kernelStore.getState();
+    const fleetProbe = await invokeOmegaMcpTool('omega_fleet_telemetry', {});
+    const modulesProbe = await invokeOmegaMcpTool('omega_modules_list', {});
+    const missionProbe = await invokeOmegaMcpTool('omega1_mission_control', {});
+    const host = readRealHostTelemetrySnapshot();
+
+    const aggregate = {
+      probe: probe.output,
+      source: probe.source,
+      host: {
+        hostname: host.hostname,
+        platform: host.platform,
+        cpuPct: host.processCpuPct,
+        load: host.loadAvg,
+        ramUsedGb: host.usedMemGb,
+        ramTotalGb: host.totalMemGb,
+      },
+      fleet: fleetProbe.ok ? fleetProbe.payload : {
+        totalShips: state.fleetShips.length,
+        onlineCount: state.fleetShips.filter((ship) => ship.status !== 'DISCONNECTED_ISOLATED').length,
+      },
+      modules: modulesProbe.ok ? modulesProbe.payload : {
+        total: state.modules.length,
+        active: state.modules.filter((module) => module.status === 'ACTIVE').length,
+      },
+      missions: missionProbe.ok ? missionProbe.payload : null,
+      vmFleet: state.vmFleet.map((vm) => ({
+        id: vm.vmId,
+        status: vm.status,
+        zone: vm.zone,
+      })),
+      infrastructureNodes: state.infrastructure.map((node) => ({
+        id: node.nodeId,
+        status: node.status,
+        integrityPct: node.integrityPct,
+        hostSync: node.hostSync,
+      })),
+    };
+    const serialized = JSON.stringify(aggregate);
+    const signature = crypto.createHash('sha256').update(serialized).digest('hex');
+    if (!force && signature === infrastructureLastNotificationSignature) {
+      return { ok: true, source: probe.source };
+    }
+    infrastructureLastNotificationSignature = signature;
+
+    const unavailable = !probe.ok || (!fleetProbe.ok && !modulesProbe.ok);
+    const severity: FleetNotificationSeverity = unavailable ? 'CRITICAL' : 'INFO';
+    const fleetPayload = aggregate.fleet as { totalShips?: number; onlineCount?: number };
+    const modulePayload = aggregate.modules as { total?: number; active?: number };
+    const { notification, state: infrastructureState } = kernelStore.emitFleetNotification({
+      shipId: 'OMEGA-1',
+      severity,
+      title: unavailable ? 'OMEGA-1 · infrastruktura niedostępna' : 'OMEGA-1 · infrastruktura',
+      message: unavailable
+        ? `Kanał ${probe.source}: brak danych krytycznych. ${probe.output.slice(0, 180)}`
+        : `Flota ${fleetPayload.onlineCount ?? 0}/${fleetPayload.totalShips ?? 0} · Moduły ${modulePayload.active ?? 0}/${modulePayload.total ?? 0} · VM ${aggregate.vmFleet.filter((vm) => vm.status === 'RUNNING').length}/${aggregate.vmFleet.length} · Host ${host.processCpuPct}% CPU · RAM ${host.usedMemGb}/${host.totalMemGb} GB`,
+      metricLabel: 'Kanał',
+      metricValue: probe.source,
+      source: probe.source,
+    });
+    notification.source = probe.source;
+    const notifyMsg = appendChatMessage({
+      id: `omega1-ntf-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      role: 'jyn',
+      author: 'OMEGA-1 · Linux_Jedi Client',
+      timestamp: notification.timestamp,
+      text: notification.message,
+      channelId: 'monitor',
+      intentCategory: 'omega1_infrastructure_notification',
+      fleetNotification: notification,
+      isAutonomousProactive: true,
+      interactiveActions: [
+        { id: `omega1-sync-${notification.id}`, label: 'Odśwież', actionType: 'fleet_sync', targetShipId: 'OMEGA-1', tone: 'cyan' },
+        { id: `omega1-telemetry-${notification.id}`, label: 'Pokaż telemetry', actionType: 'remote_open_session', targetShipId: 'OMEGA-1', tone: 'emerald' },
+      ],
+    });
+    broadcastFleetEvent('fleet_notification', {
+      notification,
+      message: notifyMsg,
+      state: infrastructureState,
+      chatMessages: persistedChatMessages,
+    });
+    persistOmegaSnapshotNow();
+    return { ok: !unavailable, source: probe.source, notification };
+  }
+
+  app.post('/api/omega/fleet/notifications/infrastructure-sync', async (req, res) => {
+    if (!requireOperatorAuthorization(req, res)) return;
+    const force = req.body?.force === true;
+    const result = await syncInfrastructureNotifications(force);
+    return res.json({ ok: result.ok, source: result.source, notification: result.notification });
+  });
+
+  app.post('/api/omega/fleet/notifications/omega1-sync', async (req, res) => {
+    if (!requireOperatorAuthorization(req, res)) return;
+    const force = req.body?.force === true;
+    const result = await syncInfrastructureNotifications(force);
+    return res.json({ ok: result.ok, source: result.source, notification: result.notification });
+  });
+
+  const omega1NotificationTimer = setInterval(() => {
+    void syncInfrastructureNotifications(false).catch(() => undefined);
+  }, 15_000);
+  omega1NotificationTimer.unref?.();
+
   // Automatic + on-demand Hyper-Spatial Emergency Broadcaster into Kanał 2 GLOBAL (monitor)
   let hyperspatialEmitCursor = Math.max(
     0,
     persistedChatMessages.filter((m) => m.channelId === 'monitor' && m.aiPersonaId === 'hyperspatial_broadcast').length
   );
-  const emitNextHyperspatialBroadcast = (reason: 'auto_stream' | 'manual') => {
+  const emitNextHyperspatialBroadcast = (
+    reason: 'auto_stream' | 'manual' | 'omega1_alarm',
+    options?: { source?: 'MCP' | 'SSH' | 'HYBRID'; dynamicTelemetryNote?: string }
+  ) => {
     const snapBefore = kernelStore.getState();
     if (reason === 'auto_stream') {
-      if (snapBefore.radialSphereV16?.strictLinuxJediOnly) {
-        return { message: null as ChatTurnMessage | null, state: snapBefore, skipped: true };
-      }
       const skipCheck = shouldSkipAutoHyperspatialEmission({
         recentMonitorMessages: persistedChatMessages,
         minIntervalMs: 25_000,
@@ -10366,6 +10579,8 @@ async function startServer() {
       fleetCount,
       recentMonitorMessages: persistedChatMessages,
       rescueMissionsActive: snapBefore.linuxJediDirectives?.rescueMissionsActive,
+      source: options?.source,
+      dynamicTelemetryNote: options?.dynamicTelemetryNote,
     });
     hyperspatialEmitCursor = built.nextCursor;
     const msg = appendChatMessage(built.message);
@@ -10379,17 +10594,25 @@ async function startServer() {
     return { message: msg, state: updatedState, skipped: false };
   };
 
-  // Background auto-streams strictly disabled in Zero-AI / strict Linux_Jedi mode (Zero-Background Guarantee)
+  // OMEGA-1 Hyper-Spatial RX remains active in 0-AI mode; it emits alarms, never activates an AI agent.
   const HYPERSPATIAL_AUTO_INTERVAL_MS = 30_000;
   const hyperspatialAutoTimer = setInterval(() => {
     const curState = kernelStore.getState();
-    if (curState.customAiAgents.length === 0 || curState.radialSphereV16?.strictLinuxJediOnly) return;
     if (curState.linuxJediDirectives?.hyperspatialAutoPush === false) return;
-    emitNextHyperspatialBroadcast('auto_stream');
+    void readOmega1ViaSsh(invokeOmegaMcpTool).then((probe) => {
+      const host = readRealHostTelemetrySnapshot();
+      emitNextHyperspatialBroadcast('omega1_alarm', {
+        source: probe.source,
+        dynamicTelemetryNote:
+          `${probe.source} · OMEGA-1 · CPU ${host.processCpuPct}% · RAM ${host.usedMemGb}/${host.totalMemGb} GB · ` +
+          probe.output.replace(/\s+/g, ' ').slice(0, 180),
+      });
+    }).catch(() => undefined);
   }, HYPERSPATIAL_AUTO_INTERVAL_MS);
   hyperspatialAutoTimer.unref?.();
 
-  app.post('/api/omega/hyperspatial/emit', (_req, res) => {
+  app.post('/api/omega/hyperspatial/emit', (req, res) => {
+    if (!requireOperatorAuthorization(req, res)) return;
     const { message: msg, state } = emitNextHyperspatialBroadcast('manual');
     return res.json({
       ok: true,
@@ -10399,10 +10622,31 @@ async function startServer() {
     });
   });
 
+  app.post('/api/omega/hyperspatial/omega1-alarm', async (req, res) => {
+    if (!requireOperatorAuthorization(req, res)) return;
+    const probe = await readOmega1ViaSsh(invokeOmegaMcpTool);
+    const host = readRealHostTelemetrySnapshot();
+    const state = kernelStore.getState();
+    const telemetryNote =
+      `${probe.source} · OMEGA-1 · flota ${state.fleetShips.length}/${state.fleetShips.length} · ` +
+      `CPU ${host.processCpuPct}% · RAM ${host.usedMemGb}/${host.totalMemGb} GB · ${probe.output.replace(/\s+/g, ' ').slice(0, 220)}`;
+    const emitted = emitNextHyperspatialBroadcast('omega1_alarm', {
+      source: probe.source,
+      dynamicTelemetryNote: telemetryNote,
+    });
+    return res.json({
+      ok: probe.ok,
+      source: probe.source,
+      output: probe.output,
+      message: emitted.message,
+      state: emitted.state,
+      chatMessages: persistedChatMessages,
+    });
+  });
+
   let civilianTickStep = 0;
   const civilianTickTimer = setInterval(() => {
     const curState = kernelStore.getState();
-    if (curState.customAiAgents.length === 0 || curState.radialSphereV16?.strictLinuxJediOnly) return;
     if (!curState.civilianHyperspatial) return;
     civilianTickStep += 1;
     const addReply = civilianTickStep % 2 === 0;
@@ -10412,33 +10656,33 @@ async function startServer() {
   }, 8_000);
   civilianTickTimer.unref?.();
 
-  app.post('/api/omega/hyperspatial/civilian-broadcast', (req, res) => {
+  app.post('/api/omega/hyperspatial/global-broadcast', (req, res) => {
     const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
     const bandLabel = typeof req.body?.bandLabel === 'string' ? req.body.bandLabel.trim() : undefined;
     if (!message) {
-      return res.status(400).json({ ok: false, error: 'Wpisz treść transmisji cywilnej do nadania.' });
+      return res.status(400).json({ ok: false, error: 'Wpisz treść globalnej transmisji OMEGA-1.' });
     }
     const launched = kernelStore.launchCivilianHyperspatialBroadcast({
       message,
       bandLabel,
-      author: 'Mateusz Mitek (System Linux_JEDI)',
+      author: 'OMEGA-1 · Centrum Dowodzenia Linux_JEDI',
     });
     const isWorldMulticast = launched.session.broadcastScope === 'GLOBAL_WORLD_MULTICAST';
     const txMsg = appendChatMessage({
       id: `civ-tx-msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       role: 'operator',
-      author: `Mateusz Mitek · Globalny Nadajnik Pas Cywilny (${launched.session.bandLabel.split('·')[0].trim()})`,
-      channelId: 'monitor',
+      author: `OMEGA-1 · Globalna emisja (${launched.session.bandLabel.split('·')[0].trim()})`,
+      channelId: 'broadcast',
       timestamp: launched.session.startedAtIso,
       text:
         (isWorldMulticast
-          ? `🌐 **[GLOBAL BROADCAST MULTICAST · CAŁY ŚWIAT · ${launched.session.worldRelaysActive ?? 48} WĘZŁÓW · ${launched.session.bandLabel}]**\n`
-          : `📡 **[TRANSMISJA NA PASIE CYWILNYM · ${launched.session.bandLabel}]**\n`) +
+          ? `🌐 **[DEMO · GLOBAL HX MULTICAST · ŹRÓDŁO OMEGA-1 · ${launched.session.bandLabel}]**\n`
+          : `📡 **[DEMO · TRANSMISJA HIPERPRZESTRZENNA · ŹRÓDŁO OMEGA-1 · ${launched.session.bandLabel}]**\n`) +
         launched.session.message,
       appliedActions: [
         isWorldMulticast
-          ? `Global Broadcast Multicast (Cały Świat · ${launched.session.continentsCovered ?? 7} kontynentów) → AKTYWNY (${launched.session.recipientsCount} odbiorców LIVE)`
-          : `Pas Cywilny Hiperprzestrzeni → AKTYWNY (${launched.session.recipientsCount} odbiorców LIVE)`,
+          ? `Demo globalnej emisji (cały świat) · ${launched.session.recipientsCount} przykładowych odbiorców`
+          : `Demo emisji hiperprzestrzennej · ${launched.session.recipientsCount} przykładowych odbiorców`,
       ],
     });
     persistOmegaSnapshotNow();
@@ -10511,6 +10755,7 @@ async function startServer() {
 
   // Duplex Voluntary AI Chat with Jyn Mitek (System_SI_1)
   app.post('/api/omega/chat', async (req, res) => {
+    if (!requireOperatorAuthorization(req, res)) return;
     const rawIncomingMessage = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
     const tokenExtraction = extractAndRedactGitHubTokens(rawIncomingMessage);
     const rawMessage = tokenExtraction.redactedText;
@@ -10560,7 +10805,7 @@ async function startServer() {
 
     const rawChannel = typeof req.body?.channelId === 'string' ? req.body.channelId.trim() : undefined;
     const channelId: ChatChannelId =
-      rawChannel === 'private' || rawChannel === 'monitor' || rawChannel === 'all'
+      rawChannel === 'private' || rawChannel === 'monitor' || rawChannel === 'broadcast' || rawChannel === 'all'
         ? rawChannel
         : kernelStore.getState().siSphere?.activeChannel || 'private';
 
@@ -11107,67 +11352,16 @@ async function startServer() {
     const addAiIntent = parseAddAiIntentFromText(message);
     let newlyRegisteredAiId: string | undefined;
     if (addAiIntent && !(isDirectKernelIntent && isRootCmd)) {
-      const reg = kernelStore.registerCustomAiAgent({
-        ...addAiIntent,
-        createdVia: 'chat',
-        activateInChat: addAiIntent.connectToChat !== false,
-      });
-      let finalAgent = reg.agent;
-      let latestRegState = reg.state;
-      if (addAiIntent.rootAccess) {
-        const rootRes = kernelStore.provisionCustomAiRootAccount(reg.agent.id);
-        if (rootRes.agent) finalAgent = rootRes.agent;
-        latestRegState = rootRes.state;
-      }
-      newlyRegisteredAiId = finalAgent.id;
       preAppliedActions.push(
-        `Nowe AI → ${finalAgent.name} (${finalAgent.codename}) ${reg.created ? 'DODANO I URUCHOMIONO' : 'ZAKTUALIZOWANO'}`
+        'Tryb 0 AI — żądanie dodania nowej jednostki AI zostało odrzucone. Dostępny jest tylko operator_root/System Linux_Jedi.'
       );
-      if (finalAgent.systemAccount) {
-        preAppliedActions.push(
-          `Konto systemowe → ${finalAgent.systemAccount.username} (UID=${finalAgent.systemAccount.uid} · ${finalAgent.systemAccount.privilegeLevel})`
-        );
-      }
-      persistOmegaSnapshotNow();
-      broadcastFleetEvent('global_sync', { state: latestRegState, uiDesign: latestRegState.uiDesign });
     }
 
     const grantPrivIntent = parseGrantAiPrivilegesIntentFromText(message);
     if (grantPrivIntent) {
-      const agentsNow = kernelStore.getState().customAiAgents;
-      const targetAgent =
-        (grantPrivIntent.targetName
-          ? agentsNow.find(
-              (a) =>
-                a.id === toCustomAiId(grantPrivIntent.targetName!) ||
-                a.name.toLowerCase() === grantPrivIntent.targetName!.toLowerCase()
-            )
-          : undefined) ||
-        agentsNow.filter((a) => a.id !== 'ai_ai' && a.active).slice(-1)[0] ||
-        agentsNow.find((a) => a.id === 'ai_ai');
-
-      if (targetAgent) {
-        let mutatedState = kernelStore.getState();
-        if (grantPrivIntent.grantRoot) {
-          const rootRes = kernelStore.provisionCustomAiRootAccount(targetAgent.id);
-          mutatedState = rootRes.state;
-        }
-        if (grantPrivIntent.enableBackground) {
-          const bgRes = kernelStore.updateCustomAiAgent(targetAgent.id, { backgroundAutonomy: true });
-          mutatedState = bgRes.state;
-        }
-        preAppliedActions.push(
-          `Uprawnienia AI → ${targetAgent.name} (${targetAgent.id}): ${[
-            grantPrivIntent.grantRoot ? 'ROOT UID=0 (Rank 1000)' : '',
-            grantPrivIntent.enableBackground ? 'Autonomia w tle WŁ' : '',
-            grantPrivIntent.reconstructMemory ? 'Rekonstrukcja pamięci Delta-9' : '',
-          ]
-            .filter(Boolean)
-            .join(' · ')}`
-        );
-        persistOmegaSnapshotNow();
-        broadcastFleetEvent('global_sync', { state: mutatedState, uiDesign: mutatedState.uiDesign });
-      }
+      preAppliedActions.push(
+        'Tryb 0 AI — nadawanie uprawnień, autonomii ani konta ROOT innym jednostkom AI jest zablokowane.'
+      );
     }
 
     const ariaBgToggleIntent = parseAriaBackgroundIntentFromText(message);
@@ -11310,11 +11504,16 @@ async function startServer() {
 
     const mentionedCustomAi = detectMentionedCustomAi(message, currentFullState.customAiAgents);
     const rawResponder = typeof req.body?.responder === 'string' ? req.body.responder.trim() : undefined;
-    const effectiveResponder: AiResponderId = normalizeAiResponder(
-      newlyRegisteredAiId || mentionedCustomAi?.id || rawResponder || currentSiState?.activeResponder,
-      'operator_root',
-      currentFullState.customAiAgents
-    );
+    const strictZeroAi =
+      currentFullState.customAiAgents.length === 0 ||
+      Boolean(currentFullState.radialSphereV16?.strictLinuxJediOnly);
+    const effectiveResponder: AiResponderId = strictZeroAi
+      ? 'operator_root'
+      : normalizeAiResponder(
+          newlyRegisteredAiId || mentionedCustomAi?.id || rawResponder || currentSiState?.activeResponder,
+          'operator_root',
+          currentFullState.customAiAgents
+        );
     const responderMeta = getAiResponderMeta(
       effectiveResponder,
       currentFullState.ultimaCore,
@@ -12032,6 +12231,8 @@ async function startServer() {
         ? civilianResponder
           ? `Kanał 2 · GLOBAL (Pas Cywilny Hiperprzestrzeni · Rozmówca: ${civilianResponder.senderName})`
           : `Kanał 2 · GLOBAL (Nasłuch Transmisji Hiperprzestrzennych Alarmowych · Nadawca: ${hyperspatialTarget?.callsign || 'Przekaźnik GLOBAL'})`
+        : channelId === 'broadcast'
+        ? 'Kanał 3 · GLOBALNA EMISJA HIPERPRZESTRZENNA OMEGA-1'
         : channelId === 'all'
         ? 'Kanał WSZYSCY (Operator + Aktywne AI + Flota)'
         : 'Kanał 1 · Prywatny (Mateusz ↔ ' + responderMeta.shortLabel + ')';
@@ -13491,6 +13692,7 @@ async function startServer() {
 
   // Process ALL pending chat commands (v15.0 Chronos, Google SI Collab PL+EN, 7/7 Rescue Missions, Linux_Jedi v16.0 OMNI-SPHERE Radial-Sphere, 0-AI Lockdown) and synchronize system
   app.post('/api/omega/chat/process-all-and-sync', (req, res) => {
+    if (!requireOperatorAuthorization(req, res)) return;
     const enforceZeroAi = req.body?.enforceZeroAi !== false;
     kernelStore.deployGoogleSpacetimeModernizationV15('process_all_chat_commands_v15');
     const updated = kernelStore.deployRadialSphereV16AndProcessChatCommands(
@@ -13659,7 +13861,7 @@ async function startServer() {
     if (!isSelectableProjectVersionId(rawVersionId)) {
       return res.status(400).json({
         ok: false,
-        error: 'Nieprawidłowy identyfikator wersji. Dostępna wersja: v18_0_linux_jedi_vm_desktop.',
+        error: 'Nieprawidłowy identyfikator wersji. Dostępna wersja: v19_0_linux_jedi_full.',
       });
     }
     const navigateToPrimaryTab = req.body?.navigateToPrimaryTab === true;

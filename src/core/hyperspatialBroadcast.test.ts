@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  HYPERSPATIAL_EMERGENCY_BAND_LABEL,
   HYPERSPATIAL_EMERGENCY_TRANSMISSIONS,
   buildAutoHyperspatialLiveTransmission,
   buildHyperspatialBroadcastMessage,
   buildHyperspatialDialogueFallbackReply,
   deduplicateLoopingHyperspatialMessages,
+  isGlobalHyperspatialAlarmMessage,
   normalizeEmergencyBodySignature,
   resolveHyperspatialDialogueTarget,
   seedInitialHyperspatialBroadcasts,
@@ -23,14 +25,50 @@ test('seedInitialHyperspatialBroadcasts seeds Globalny (monitor) channel idempot
   for (const msg of first.messages) {
     assert.equal(msg.channelId, 'monitor');
     assert.equal(msg.aiPersonaId, 'hyperspatial_broadcast');
+    assert.match(msg.text, new RegExp(HYPERSPATIAL_EMERGENCY_BAND_LABEL));
     assert.ok(msg.fleetNotification);
-    assert.ok((msg.interactiveActions?.length || 0) >= 3);
+    assert.ok((msg.interactiveActions?.length || 0) >= 4);
     assert.ok((msg.quickReplies?.length || 0) >= 2);
   }
 
   const second = seedInitialHyperspatialBroadcasts(first.messages, state);
   assert.equal(second.added, 0);
   assert.equal(second.messages.length, 3);
+});
+
+test('global alarm channel excludes civilian and unrelated broadcasts while retaining alarm dialogue', () => {
+  const base = {
+    role: 'jyn' as const,
+    author: 'Relay',
+    channelId: 'monitor' as const,
+    timestamp: '2026-12-02T03:00:00.000Z',
+    text: 'Transmission',
+  };
+  assert.equal(
+    isGlobalHyperspatialAlarmMessage({
+      ...base,
+      id: 'hyper-rx-alert',
+      intentCategory: 'hyperspatial_emergency_broadcast',
+    }),
+    true
+  );
+  assert.equal(
+    isGlobalHyperspatialAlarmMessage({
+      ...base,
+      id: 'reply-1',
+      intentCategory: 'hyperspatial_emergency_dialogue',
+    }),
+    true
+  );
+  assert.equal(
+    isGlobalHyperspatialAlarmMessage({
+      ...base,
+      id: 'civ-tx-msg-1',
+      role: 'operator',
+    }),
+    false
+  );
+  assert.equal(isGlobalHyperspatialAlarmMessage({ ...base, id: 'misc-1' }), false);
 });
 
 test('resolveHyperspatialDialogueTarget matches explicit callsign or latest monitor broadcast and builds reply', () => {
@@ -84,7 +122,11 @@ test('buildAutoHyperspatialLiveTransmission rotates sectors without duplicating 
 });
 
 test('anti-loop engine generates 12+ unique vessels and signatures sequentially without repeating', () => {
-  assert.equal(HYPERSPATIAL_EMERGENCY_TRANSMISSIONS.length, 16);
+  assert.equal(HYPERSPATIAL_EMERGENCY_TRANSMISSIONS.length, 14);
+  for (const transmission of HYPERSPATIAL_EMERGENCY_TRANSMISSIONS) {
+    assert.ok(transmission.severity === 'CRITICAL' || transmission.severity === 'WARN');
+    assert.ok(transmission.frequencyGHz >= 957 && transmission.frequencyGHz <= 968);
+  }
   const history = [];
   const seenIds = new Set<string>();
   const seenSignatures = new Set<string>();

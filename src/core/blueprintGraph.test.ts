@@ -73,10 +73,10 @@ test('OmegaKernelStore completely purges Ultima & SI_Sphere and boots in clean Z
   assert.equal(state.ultimaCore.autonomousBackgroundLoop, false);
   assert.equal(state.ultimaCore.autonomousMode, false);
 
-  assert.equal(state.siSphere.channels.length, 3);
+  assert.equal(state.siSphere.channels.length, 4);
   assert.deepEqual(
     state.siSphere.channels.map((c) => c.channelId),
-    ['private', 'monitor', 'all']
+    ['private', 'monitor', 'broadcast', 'all']
   );
 
   const switched = store.updateSiSphereConfig({

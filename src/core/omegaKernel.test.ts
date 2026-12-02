@@ -27,6 +27,21 @@ test('Kernel expression evaluator handles py: arithmetic and rejects unsafe stri
   assert.equal(unsafe.ok, false);
 });
 
+test('OmegaKernelStore supports a separate OMEGA-1 global broadcast channel', () => {
+  const store = new OmegaKernelStore();
+  const state = store.updateSiSphereConfig({ activeChannel: 'broadcast' });
+  assert.equal(state.siSphere.activeChannel, 'broadcast');
+  assert.ok(state.siSphere.channels.some((channel) => channel.channelId === 'broadcast'));
+
+  const emission = store.launchCivilianHyperspatialBroadcast({
+    message: 'Test globalnej emisji OMEGA-1',
+    bandLabel: 'OMEGA-1 · HX-GLOBAL · 960.1 GHz',
+    author: 'OMEGA-1 · Centrum Dowodzenia Linux_JEDI',
+  });
+  assert.equal(emission.session.broadcastScope, 'GLOBAL_WORLD_MULTICAST');
+  assert.equal(emission.session.author, 'OMEGA-1 · Centrum Dowodzenia Linux_JEDI');
+});
+
 test('Catalogs match JYN_OMEGA_OS specification (40 modules, 13 ship models incl. ollama-core-ex-1000:latest, 10 solar bodies)', () => {
   assert.equal(ENTERPRISE_MODULES_CATALOG.length, 40);
   assert.equal(SHIP_MODELS_CATALOG.length, 13);
@@ -147,7 +162,8 @@ test('OmegaKernelStore exports and hydrates full chat + system snapshot across r
   assert.equal(stateB.siSphere.activeResponder, 'operator_root');
   assert.equal(stateB.siSphere.deepObservationMode, false);
   const ch2 = stateB.siSphere.channels.find((c) => c.channelId === 'monitor');
-  assert.equal(Boolean(ch2 && ch2.name.includes('Kanał 2 · GLOBAL')), true);
+  assert.equal(Boolean(ch2 && ch2.name.includes('Kanał 2 · ALARMY HX')), true);
+  assert.ok(stateB.siSphere.channels.some((c) => c.channelId === 'broadcast'));
 });
 
 test('Operator possesses Sovereign Root (UID=0, GID=0) and /root commands execute with root status', () => {

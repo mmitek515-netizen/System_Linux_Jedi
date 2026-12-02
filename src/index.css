@@ -60,6 +60,28 @@
   overflow-x: clip;
 }
 
+.earth-command-action {
+  display: inline-flex;
+  min-height: 2.25rem;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(56, 189, 248, 0.22);
+  border-radius: 0.625rem;
+  background: rgba(56, 189, 248, 0.06);
+  padding: 0.5rem 0.75rem;
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  color: #bae6fd;
+  transition: border-color 160ms ease, background 160ms ease, color 160ms ease;
+}
+
+.earth-command-action:hover {
+  border-color: rgba(56, 189, 248, 0.48);
+  background: rgba(56, 189, 248, 0.12);
+  color: #fff;
+}
+
 .omega-chat-feed {
   min-height: 300px;
   max-height: 64vh;

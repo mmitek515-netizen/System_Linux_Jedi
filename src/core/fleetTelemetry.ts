@@ -255,6 +255,7 @@ export function buildFleetNotification(
     message?: string;
     metricLabel?: string;
     metricValue?: string;
+    source?: 'MCP' | 'SSH' | 'HYBRID';
   }
 ): FleetNotification {
   const tpl = FLEET_ALERT_TEMPLATES[sequenceIndex % FLEET_ALERT_TEMPLATES.length];
@@ -271,6 +272,7 @@ export function buildFleetNotification(
     metricLabel: options?.metricLabel || tpl.metricLabel,
     metricValue: options?.metricValue || tpl.metricValue,
     resolved: false,
+    source: options?.source,
   };
 }
 

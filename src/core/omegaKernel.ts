@@ -483,10 +483,10 @@ export class OmegaKernelStore {
   private aiPromptConfig: AiPromptConfig = { ...DEFAULT_AI_PROMPT_CONFIG };
   private uiDesign: GlobalUiDesignState = {
     ...buildDefaultGlobalUiDesignState(),
-    brandTitle: 'Linux_Jedi',
-    brandVersion: 'v18.0 VM DESKTOP',
-    modulesVisualVersion: 'Linux_Jedi v18.0 · VM Desktop · noVNC · RFB/WSS',
-    activeWorkspaceTab: 'remote_link',
+    brandTitle: 'Linux_Jedi Client',
+    brandVersion: 'v19',
+    modulesVisualVersion: 'Linux_Jedi Client v19 · SSH · MCP · noVNC',
+    activeWorkspaceTab: 'cockpit',
   };
   private omega1Sovereign: Omega1SovereignState = createDefaultOmega1SovereignState(new Date().toISOString());
   private universalCore: UniversalCoreUpgradeState = createDefaultUniversalCoreState(new Date().toISOString());
@@ -642,13 +642,23 @@ export class OmegaKernelStore {
         },
         {
           channelId: 'monitor',
-          name: 'Kanał 2 · GLOBAL (Nasłuch Transmisji Hiperprzestrzennych Alarmowych)',
+          name: 'Kanał 2 · ALARMY HX',
           scopeDescription: 'LIVE_HYPERSPATIAL_EMERGENCY_LISTENER · Globalne transmisje hiperprzestrzenne alarmowe z możliwością odpowiedzi i dialogu na żywo.',
           visibleToOperator: true,
           visibleToJyn: false,
           oversightBySiSphere: 'FULL_INTERCEPT',
           messageCount: 1,
           securityStatus: 'SURVEILLANCE_ACTIVE',
+        },
+        {
+          channelId: 'broadcast',
+          name: 'Kanał 3 · GLOBALNA EMISJA OMEGA-1',
+          scopeDescription: 'Globalna transmisja hiperprzestrzenna z OMEGA-1, zliczanie odbiorców i rejestr odpowiedzi.',
+          visibleToOperator: true,
+          visibleToJyn: false,
+          oversightBySiSphere: 'FLEET_BROADCAST',
+          messageCount: 1,
+          securityStatus: 'BROADCAST_GUARDED',
         },
         {
           channelId: 'all',
@@ -2205,6 +2215,7 @@ export class OmegaKernelStore {
         authorityRank: 0,
         activeChannel:
           savedSi.activeChannel === 'monitor' ||
+          savedSi.activeChannel === 'broadcast' ||
           savedSi.activeChannel === 'all' ||
           savedSi.activeChannel === 'private'
             ? savedSi.activeChannel
@@ -2467,10 +2478,10 @@ export class OmegaKernelStore {
     this.activeProjectVersionId = CURRENT_PROJECT_VERSION_ID;
     this.uiDesign = {
       ...this.uiDesign,
-      brandTitle: 'Linux_Jedi',
-      brandVersion: 'v18.0 VM DESKTOP',
-      modulesVisualVersion: 'Linux_Jedi v18.0 · VM Desktop · noVNC · RFB/WSS',
-      activeWorkspaceTab: 'remote_link',
+      brandTitle: 'Linux_Jedi Client',
+      brandVersion: 'v19',
+      modulesVisualVersion: 'Linux_Jedi Client v19 · SSH · MCP · noVNC',
+      activeWorkspaceTab: 'cockpit',
     };
     if (snapshot.aiStudioSelfMod && typeof snapshot.aiStudioSelfMod === 'object') {
       const savedSelf = snapshot.aiStudioSelfMod;
@@ -2745,14 +2756,12 @@ export class OmegaKernelStore {
     author?: string;
   }): { session: CivilianHyperspatialBroadcastSession; state: OmegaSystemState } {
     const nowIso = new Date().toISOString();
-    const globalWorldMode =
-      this.linuxJediDirectives.hyperspatialCivilianGlobalWorldBroadcast !== false;
     const session = createCivilianBroadcastSession({
       message: params.message,
       bandLabel: params.bandLabel,
       author: params.author,
       nowIso,
-      globalWorldMode,
+      globalWorldMode: true,
     });
     this.civilianHyperspatial = session;
     this.civilianTickCounter = 0;
@@ -2767,10 +2776,10 @@ export class OmegaKernelStore {
     };
     this.recordLedger(
       'omega_ring0_sovereign_kernel_v6',
-      'civilian_hyperspatial_broadcast',
+      'omega1_global_hyperspatial_broadcast_demo',
       session.bandLabel,
       0,
-      `Nadano transmisję globalną na pasie cywilnym (${session.broadcastScope}): "${session.message.slice(0, 72)}"`
+      `Utworzono demonstracyjną emisję OMEGA-1 (${session.broadcastScope}): "${session.message.slice(0, 72)}"`
     );
     this.bumpRevision();
     return { session: this.getState().civilianHyperspatial!, state: this.getState() };
@@ -3174,6 +3183,7 @@ export class OmegaKernelStore {
     const nextChannel: ChatChannelId =
       patch.activeChannel === 'private' ||
       patch.activeChannel === 'monitor' ||
+      patch.activeChannel === 'broadcast' ||
       patch.activeChannel === 'all'
         ? patch.activeChannel
         : this.siSphere.activeChannel;
@@ -4246,7 +4256,7 @@ export class OmegaKernelStore {
         },
         {
           channelId: 'monitor',
-          name: 'Kanał 2 · GLOBAL (GLOBAL_FLEET_BROADCAST)',
+          name: 'Kanał 2 · ALARMY HX',
           scopeDescription:
             'LIVE_GLOBAL_STREAM · Strumień telemetrii globalnej na żywo (Omega_OS Ring-0 przekaźnik główny · Bez filtrowania).',
           visibleToOperator: true,
@@ -4254,6 +4264,16 @@ export class OmegaKernelStore {
           oversightBySiSphere: 'FULL_INTERCEPT',
           messageCount: 1,
           securityStatus: 'SURVEILLANCE_ACTIVE',
+        },
+        {
+          channelId: 'broadcast',
+          name: 'Kanał 3 · GLOBALNA EMISJA OMEGA-1',
+          scopeDescription: 'Globalna transmisja hiperprzestrzenna z OMEGA-1, zliczanie odbiorców i rejestr odpowiedzi.',
+          visibleToOperator: true,
+          visibleToJyn: false,
+          oversightBySiSphere: 'FLEET_BROADCAST',
+          messageCount: 1,
+          securityStatus: 'BROADCAST_GUARDED',
         },
         {
           channelId: 'all',
@@ -5689,7 +5709,7 @@ export class OmegaKernelStore {
         },
         {
           channelId: 'monitor',
-          name: 'Kanał 2 · GLOBAL (GLOBAL_FLEET_BROADCAST)',
+          name: 'Kanał 2 · ALARMY HX',
           scopeDescription:
             'LIVE_GLOBAL_STREAM · Strumień telemetrii globalnej na żywo (Węzeł Omega_OS Ring-0 · Bez filtrowania).',
           visibleToOperator: true,
@@ -5697,6 +5717,16 @@ export class OmegaKernelStore {
           oversightBySiSphere: 'FULL_INTERCEPT',
           messageCount: this.siSphere?.channels?.find((c) => c.channelId === 'monitor')?.messageCount ?? 1,
           securityStatus: 'SURVEILLANCE_ACTIVE',
+        },
+        {
+          channelId: 'broadcast',
+          name: 'Kanał 3 · GLOBALNA EMISJA OMEGA-1',
+          scopeDescription: 'Globalna transmisja hiperprzestrzenna z OMEGA-1, zliczanie odbiorców i rejestr odpowiedzi.',
+          visibleToOperator: true,
+          visibleToJyn: false,
+          oversightBySiSphere: 'FLEET_BROADCAST',
+          messageCount: this.siSphere?.channels?.find((c) => c.channelId === 'broadcast')?.messageCount ?? 1,
+          securityStatus: 'BROADCAST_GUARDED',
         },
         {
           channelId: 'all',
@@ -6157,6 +6187,7 @@ export class OmegaKernelStore {
     message?: string;
     metricLabel?: string;
     metricValue?: string;
+    source?: 'MCP' | 'SSH' | 'HYBRID';
   }): { notification: FleetNotification; state: OmegaSystemState } {
     this.fleetNotificationCounter += 1;
     const notification = buildFleetNotification(this.fleetShips, this.fleetNotificationCounter, options);
@@ -8193,7 +8224,7 @@ export class OmegaKernelStore {
     };
     this.deployChatProject({
       codeName: 'PROJECT-OMEGA1-LIVE-VM-NOVNC-STREAM',
-      title: 'Linux_Jedi v18 — VM Desktop (noVNC / WebSocket RFB)',
+      title: 'Linux_Jedi Client v19 — Ziemia, Flota i VM',
       summary:
         'Transmisja ekranu maszyny wirtualnej Linux_Jedi przez natywnego klienta noVNC (@novnc/novnc) oraz proxy WebSocket RFB (/api/omega/vm-stream/ws). Serwer VNC musi wymagać hasła; adres WSS jest konfigurowany przez operatora.',
       components: [

@@ -1,6 +1,6 @@
-# Linux_Jedi v18.0 VM Desktop
+# Linux_Jedi Client v19
 
-Linux_Jedi v18.0 dedicates the entire application interface to the live desktop of a Linux_Jedi VM. The version API exposes only v18.0; older version IDs are retained for snapshot compatibility and migrated to v18.0.
+Centrum zarządzania Ziemią i jej flotą. Pełny widok operatorski, zdalny pulpit VM i czat systemowy działają w jednym kliencie.
 
 ## Runtime policy
 
@@ -10,7 +10,8 @@ Linux_Jedi v18.0 dedicates the entire application interface to the live desktop 
 - The full terminal is available only to an authenticated operator. It can execute local host commands, so do not expose the server to untrusted networks.
 - MCP is operator-authenticated and exposes only Linux_Jedi status, kernel command, remote telemetry, and gateway health tools. The MCP command tool is not a shell.
 - SSH is not invoked by this application. `LINUX_JEDI_SSH_TARGET` and `LINUX_JEDI_SSH_HOST` are display-only.
-- The entire application UI is the VM desktop view, using noVNC/RFB over the authenticated WebSocket proxy. MCP is for status/telemetry, not for transporting screen frames.
+- The top-level workspace switch selects either real telemetry for the host running this application or the Linux_Jedi VM desktop. Local telemetry is read from Linux `/proc` and the Node.js process; it is not browser-device or VM telemetry.
+- The VM desktop uses noVNC/RFB over the authenticated WebSocket proxy. MCP is for status/telemetry, not for transporting screen frames.
 - The remote desktop endpoint is optional and must be a `wss://` URL without embedded credentials, query parameters, or fragments. The operator starts a session explicitly; the application does not create an SSH tunnel or auto-connect in the background.
 - A VNC password is required for client connections. Configure VNC authentication on the VM before exposing its WebSocket tunnel.
 - Keep VNC and websockify ports private; expose only the TLS-protected WebSocket tunnel. The operator token protects the configuration and one-time WebSocket ticket.
@@ -38,7 +39,7 @@ Run the application:
 npm run dev
 ```
 
-The VM desktop page is available at `http://localhost:3000`. The operator token protects VM configuration reads and writes plus one-time WebSocket tickets. Start a session explicitly using the configured WSS endpoint and VM's VNC password.
+The hybrid interface is available at `http://localhost:3000`. The operator token protects VM configuration, one-time WebSocket tickets, and host telemetry. The local dashboard refreshes actual host readings while its browser tab is visible. To view the VM, select **Pulpit VM** and start a session explicitly using the configured WSS endpoint and VM's VNC password; switching views does not create a connection automatically.
 
 ## MCP
 

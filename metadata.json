@@ -1,6 +1,6 @@
 {
-  "name": "Linux_Jedi v18.0",
-  "description": "Linux_Jedi v18.0 VM Desktop — cały interfejs jako pulpit VM przez noVNC i chroniony WebSocket",
+  "name": "Linux_Jedi Client v19",
+  "description": "Centrum zarządzania Ziemią i flotą — SSH, MCP, czat, flota i pełny pulpit VM",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "OPERATOR_AUTHENTICATED_DIAGNOSTICS",

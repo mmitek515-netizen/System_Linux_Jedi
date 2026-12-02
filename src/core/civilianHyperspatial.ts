@@ -32,23 +32,14 @@ export interface CivilianHyperspatialBroadcastSession {
   replies: CivilianHyperspatialReply[];
 }
 
+export const OMEGA1_GLOBAL_HYPERSPATIAL_BAND_LABEL =
+  'OMEGA-1 · HX-GLOBAL · 960.1 GHz · Multicast na cały świat';
+
 export const CIVILIAN_HYPERSPATIAL_BANDS: CivilianHyperspatialBandPreset[] = [
   {
-    id: 'civ-world-multicast',
-    label: 'CIV-WORLD 442.8 MHz · Global Broadcast Multicast (Cały Świat + Orbita)',
-    frequencyLabel: '442.8 MHz',
-    globalWorldMulticast: true,
-  },
-  {
-    id: 'civ-open-sol',
-    label: 'CIV-HYPER 960.1 MHz · Pasmo Hiperprzestrzenne Otwarte (Świat + Sol)',
-    frequencyLabel: '960.1 MHz',
-    globalWorldMulticast: true,
-  },
-  {
-    id: 'civ-deep-transit',
-    label: 'CIV-HYPER 1280.4 MHz · Daleki Tranzyt Cywilny Ziemia–Sol',
-    frequencyLabel: '1280.4 MHz',
+    id: 'omega1-global-hx',
+    label: OMEGA1_GLOBAL_HYPERSPATIAL_BAND_LABEL,
+    frequencyLabel: '960.1 GHz',
     globalWorldMulticast: true,
   },
 ];
@@ -238,8 +229,8 @@ export function createCivilianBroadcastSession(params: {
     worldRelaysActive: isWorld ? 48 : 8,
     continentsCovered: isWorld ? 7 : 2,
     activeRelaysLabel: isWorld
-      ? 'Global Broadcast Multicast · Cały Świat (48 Węzłów Ziemi · 7 Kontynentów + Orbita LEO)'
-      : 'Sieć Przekaźników Cywilnych Orbita–Sol (8 Węzłów)',
+      ? 'DEMO · Global HX Multicast · Cały Świat (48 węzłów przykładowych · 7 kontynentów + LEO)'
+      : 'DEMO · Sieć przekaźników Orbita–Sol (8 węzłów przykładowych)',
     replies: initialReplies,
   };
 }
@@ -266,7 +257,7 @@ export function upgradeCivilianSessionToGlobalWorld(
     broadcastScope: 'GLOBAL_WORLD_MULTICAST',
     worldRelaysActive: 48,
     continentsCovered: 7,
-    activeRelaysLabel: 'Global Broadcast Multicast · Cały Świat (48 Węzłów Ziemi · 7 Kontynentów + Orbita LEO)',
+    activeRelaysLabel: 'DEMO · Global HX Multicast · Cały Świat (48 węzłów przykładowych · 7 kontynentów + LEO)',
     recipientsCount: Math.max(session.recipientsCount + 12400, 14820),
     lastUpdatedIso: nowIso,
     replies: [...session.replies, ...worldSeed].slice(-10),

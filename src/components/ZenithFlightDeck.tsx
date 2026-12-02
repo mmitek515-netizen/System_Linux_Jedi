@@ -827,7 +827,7 @@ export function Omega1HybridBridgeView({ state, onLogAriaClick }: Omega1HybridBr
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-[#101622] p-4">
         <div>
           <div className="font-mono text-xs text-amber-400">
-            Linux_Jedi v18.0 · full-screen operator-authenticated noVNC VM desktop
+            Linux_Jedi Client v19 · pulpit VM
           </div>
           <h2 className="mt-0.5 font-display text-lg font-bold text-slate-100">
             Linux_Jedi · MCP / SSH connection panel

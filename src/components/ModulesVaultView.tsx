@@ -153,10 +153,10 @@ export function ModulesVaultView({
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[color:var(--omega-border)] pb-4">
           <div className="max-w-2xl">
             <h2 className="font-display text-xl font-bold tracking-tight">
-              Architektura Modułów Operacyjnych
+              Moduły
             </h2>
             <p className={`mt-1 text-sm leading-relaxed ${mutedTextCls}`}>
-              Przebudowana konsola zarządzania wszystkimi {state.modules.length} usługami {design?.brandTitle || 'Omega_OS'} z globalną synchronizacją na żywo (Czat ↔ GUI ↔ Usługi).
+              {state.modules.length} usług · SSH/MCP · Linux_Jedi Client
             </p>
           </div>
 

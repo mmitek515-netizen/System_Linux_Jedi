@@ -80,9 +80,10 @@ test('computeFleetRadarMetrics and inline chart builders return calibrated 6-axi
   assert.equal(bioChart.points.length, 5);
   assert.equal(bioChart.kind, 'oxygen_biodomes');
 
-  const ntf = buildFleetNotification(state.fleetShips, 1, { shipId: 'SVL-408', severity: 'CRITICAL' });
+  const ntf = buildFleetNotification(state.fleetShips, 1, { shipId: 'SVL-408', severity: 'CRITICAL', source: 'HYBRID' });
   assert.equal(ntf.shipId, 'SVL-408');
   assert.equal(ntf.severity, 'CRITICAL');
+  assert.equal(ntf.source, 'HYBRID');
 });
 
 test('OmegaKernelStore executes OMEGA-CORE-COMMAND-2026 interactive actions and persists state across restarts', () => {

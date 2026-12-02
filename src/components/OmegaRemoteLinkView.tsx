@@ -32,6 +32,7 @@ import type {
 } from '../core/types';
 import { LinuxJediRemoteDesktopGui } from './LinuxJediRemoteDesktopGui';
 import { VmLiveScreenViewport } from './VmLiveScreenViewport';
+import { fetchWithOperatorToken } from '../utils/operatorFetch';
 
 interface OmegaRemoteLinkViewProps {
   state: OmegaSystemState;
@@ -137,7 +138,7 @@ export function OmegaRemoteLinkView({
       setSyncingAction(action);
       setSyncNotice(null);
       try {
-        const res = await fetch('/api/omega/github/sync', {
+        const res = await fetchWithOperatorToken('/api/omega/github/sync', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action }),

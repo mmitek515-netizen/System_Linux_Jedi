@@ -313,7 +313,7 @@ test('purgeAllAiEntitiesAndRemnants + universal /root execute cleanly with 0 AI 
 
   // Confirm fleet, channels, network, and projects contain zero legacy detached vessel entries
   assert.equal(res78.state.siSphere.channels.every((c) => c.channelId !== 'all' || c.name.length > 0), true);
-  assert.equal(res78.state.siSphere.channels.length, 3);
+  assert.equal(res78.state.siSphere.channels.length, 4);
   assert.equal(res78.state.fleetShips.some((s) => s.shipId === 'SVL-640'), true);
   assert.equal(res78.state.fleetShips.some((s) => /364/.test(s.shipId)), false);
 

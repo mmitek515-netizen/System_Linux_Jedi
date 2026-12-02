@@ -152,6 +152,10 @@ export function SpaceFleetCommandView({
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-emerald-400/20 bg-emerald-950/15 px-3 py-2 font-mono text-[10px] text-emerald-200">
+        <ShieldCheck className="h-3.5 w-3.5" />
+        Dane operacyjne: SSH + MCP · host: Linux_Jedi
+      </div>
       {Boolean(state.linuxJediDirectives?.fleetModuleRadarOnly) && showFullLegacyPanels && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-cyan-500/35 bg-cyan-950/25 px-4 py-2.5 text-xs text-cyan-200">
           <span>Podgląd pełnych paneli floty (tryb pomocniczy).</span>

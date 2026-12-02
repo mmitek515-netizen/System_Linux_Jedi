@@ -44,7 +44,11 @@ import {
   OPENROUTER_MODELS,
 } from '../core/inferenceRouter';
 import { sanitizeChatDisplayText } from '../core/omegaRemoteLink';
-import { CIVILIAN_HYPERSPATIAL_BANDS } from '../core/civilianHyperspatial';
+import { OMEGA1_GLOBAL_HYPERSPATIAL_BAND_LABEL } from '../core/civilianHyperspatial';
+import {
+  HYPERSPATIAL_EMERGENCY_BAND_LABEL,
+  isGlobalHyperspatialAlarmMessage,
+} from '../core/hyperspatialBroadcast';
 import { parseInlineProgressLine } from '../core/progressBars';
 import { AiThinkingProgressBanner, IsolatedChatComposer } from './ZeroLagChatComposer';
 import {
@@ -179,7 +183,7 @@ interface ChatCockpitViewProps {
   onOpenOmega1Bridge?: () => void;
   onOpenRemoteDesktop?: () => void;
   onEmitHyperspatialAlert?: () => Promise<void>;
-  onLaunchCivilianBroadcast?: (message: string, bandLabel?: string) => Promise<void>;
+  onLaunchGlobalBroadcast?: (message: string, bandLabel?: string) => Promise<void>;
   terminalSlot?: React.ReactNode;
   subagentDeckSlot?: React.ReactNode;
   subagentEnabled?: boolean;
@@ -514,7 +518,7 @@ export const ChatCockpitView = memo(function ChatCockpitView({
   onOpenOmega1Bridge,
   onOpenRemoteDesktop,
   onEmitHyperspatialAlert,
-  onLaunchCivilianBroadcast,
+  onLaunchGlobalBroadcast,
   terminalSlot,
   subagentDeckSlot,
   subagentEnabled = true,
@@ -599,10 +603,9 @@ export const ChatCockpitView = memo(function ChatCockpitView({
 
   const [showAllHistory, setShowAllHistory] = useState(false);
   const [externalDraftRequest, setExternalDraftRequest] = useState<{ text: string; nonce: number } | null>(null);
-  const [civilianPanelExpanded, setCivilianPanelExpanded] = useState(true);
-  const [civilianBandLabel, setCivilianBandLabel] = useState<string>(CIVILIAN_HYPERSPATIAL_BANDS[0].label);
-  const [civilianDraft, setCivilianDraft] = useState('');
-  const [sendingCivilianBroadcast, setSendingCivilianBroadcast] = useState(false);
+  const [globalBroadcastPanelExpanded, setGlobalBroadcastPanelExpanded] = useState(true);
+  const [globalBroadcastDraft, setGlobalBroadcastDraft] = useState('');
+  const [sendingGlobalBroadcast, setSendingGlobalBroadcast] = useState(false);
   const [drawerMode, setDrawerMode] = useState<'none' | 'visual' | 'web_image'>('none');
   const [visualPrompt, setVisualPrompt] = useState('');
   const [visualStyle, setVisualStyle] = useState<RenderStylePreset>('midjourney_v6');
@@ -635,8 +638,9 @@ export const ChatCockpitView = memo(function ChatCockpitView({
         }
         if (activeChannel === 'all') return true;
         if (activeChannel === 'monitor') {
-          return msg.channelId === 'monitor';
+          return isGlobalHyperspatialAlarmMessage(msg);
         }
+        if (activeChannel === 'broadcast') return msg.channelId === 'broadcast';
         return !msg.channelId || msg.channelId === 'private' || msg.channelId === 'all';
       }),
     [messages, activeChannel]
@@ -660,7 +664,7 @@ export const ChatCockpitView = memo(function ChatCockpitView({
   }, [state.customAiAgents.length, subagentEnabled, visibleMessages]);
 
   const monitorCount = useMemo(
-    () => messages.filter((m) => m.channelId === 'monitor').length,
+    () => messages.filter(isGlobalHyperspatialAlarmMessage).length,
     [messages]
   );
   const lastVisibleMessageId = visibleMessages[visibleMessages.length - 1]?.id || '';
@@ -1445,7 +1449,8 @@ export const ChatCockpitView = memo(function ChatCockpitView({
               {(
                 [
                   { id: 'private', label: 'Prywatny', icon: Lock },
-                  { id: 'monitor', label: 'Globalny', icon: Globe },
+                  { id: 'monitor', label: 'Alarmy HX', icon: Radio },
+                  { id: 'broadcast', label: 'Globalna emisja', icon: Globe },
                   { id: 'all', label: 'Wszyscy', icon: Radio },
                 ] as const
               ).map((ch) => {
@@ -1537,7 +1542,7 @@ export const ChatCockpitView = memo(function ChatCockpitView({
             </div>
           </div>
 
-          {/* Hyper-Spatial Emergency Broadcaster Listener Bar on Kanał 2 Globalny */}
+          {/* Hyper-Spatial Emergency Broadcaster Listener Bar */}
           {activeChannel === 'monitor' && (
             <div
               data-testid="hyperspatial-global-banner"
@@ -1546,7 +1551,7 @@ export const ChatCockpitView = memo(function ChatCockpitView({
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-amber-300">
                   <Radio className="h-3.5 w-3.5 shrink-0 text-rose-400" />
-                  <span>Nasłuch Globalnych Transmisji Hiperprzestrzennych Alarmowych</span>
+                  <span>Nasłuch alarmów · {HYPERSPATIAL_EMERGENCY_BAND_LABEL}</span>
                   <span className="font-mono text-[9px] text-emerald-300">
                     AUTO-PUSH SSE · {visibleMessages.length}
                   </span>
@@ -1560,7 +1565,7 @@ export const ChatCockpitView = memo(function ChatCockpitView({
                   )}
                 </div>
                 <p className="mt-0.5 text-[11px] text-slate-400 sm:truncate">
-                  Sygnały bez zapętlenia (16 scenariuszy · cooldown 12RX) — kliknij <strong className="text-slate-200">Odpowiedz</strong>,{' '}
+                  Tylko alarmy WARN/CRITICAL · cooldown 12RX — kliknij <strong className="text-slate-200">Odpowiedz</strong>,{' '}
                   <strong className="text-slate-200">Nawiąż dialog</strong> lub <strong className="text-rose-300">Wyślij ratunek</strong>.
                 </p>
               </div>
@@ -1579,40 +1584,41 @@ export const ChatCockpitView = memo(function ChatCockpitView({
             </div>
           )}
 
-          {/* Civilian Hyperspace Band Broadcaster + LIVE Audience + Last 10 Replies on Kanał 2 Globalny */}
-          {activeChannel === 'monitor' && (
+          {/* Global OMEGA-1 world broadcast; isolated from the alarm listener. */}
+          {activeChannel === 'broadcast' && (
             <div
-              data-testid="civilian-hyperspatial-panel"
+              data-testid="omega1-global-broadcast-panel"
               className="border-b border-cyan-500/25 bg-cyan-950/15 px-3 py-2.5 sm:px-4"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex min-w-0 flex-wrap items-center gap-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-cyan-300">
                   <Globe className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
-                  <span>Pas Cywilny Hiperprzestrzeni · Nadajnik LIVE</span>
+                  <span>Globalna transmisja hiperprzestrzenna · OMEGA-1</span>
+                  <span className="rounded border border-amber-400/40 bg-amber-500/10 px-2 py-0.5 text-[9px] font-bold text-amber-200">
+                    DEMO · brak potwierdzonego zdalnego relay
+                  </span>
                   {(state.civilianHyperspatial?.broadcastScope === 'GLOBAL_WORLD_MULTICAST' ||
                     state.linuxJediDirectives?.hyperspatialCivilianGlobalWorldBroadcast !== false) && (
                     <span
-                      data-testid="civilian-global-multicast-badge"
+                      data-testid="omega1-global-multicast-badge"
                       className="rounded border border-cyan-400/45 bg-cyan-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-cyan-200"
                     >
-                      CAŁY ŚWIAT · GLOBAL MULTICAST ({state.civilianHyperspatial?.worldRelaysActive ?? 48} WĘZŁÓW)
+                      DEMO · CAŁY ŚWIAT · HX MULTICAST ({state.civilianHyperspatial?.worldRelaysActive ?? 48} WĘZŁÓW)
                     </span>
                   )}
-                  {state.civilianHyperspatial && (
-                    <span
-                      data-testid="civilian-live-recipients"
-                      className="rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-300"
-                    >
-                      Odebrano LIVE: {state.civilianHyperspatial.recipientsCount} osób/odbiorników
-                    </span>
-                  )}
+                  <span
+                    data-testid="omega1-broadcast-recipients"
+                    className="rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-300"
+                  >
+                    Symulowani odbiorcy: {state.civilianHyperspatial?.recipientsCount ?? 0}
+                  </span>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setCivilianPanelExpanded((prev) => !prev)}
+                  onClick={() => setGlobalBroadcastPanelExpanded((prev) => !prev)}
                   className="inline-flex items-center gap-1 rounded border border-cyan-500/30 bg-slate-900/70 px-2 py-0.5 font-mono text-[10px] text-cyan-200 hover:bg-slate-800"
                 >
-                  {civilianPanelExpanded ? (
+                  {globalBroadcastPanelExpanded ? (
                     <>
                       <ChevronUp className="h-3 w-3" />
                       Zwiń panel
@@ -1620,58 +1626,49 @@ export const ChatCockpitView = memo(function ChatCockpitView({
                   ) : (
                     <>
                       <ChevronDown className="h-3 w-3" />
-                      Rozwiń pas cywilny
+                      Rozwiń emisję
                     </>
                   )}
                 </button>
               </div>
 
-              {civilianPanelExpanded && (
+              {globalBroadcastPanelExpanded && (
                 <div className="mt-2.5 space-y-2.5">
+                  <p className="text-[11px] text-slate-400">
+                    Pasmo: <span className="font-mono text-cyan-200">{OMEGA1_GLOBAL_HYPERSPATIAL_BAND_LABEL}</span>
+                    {' · '}Licznik i odpowiedzi są demonstracyjne, dopóki nie zostanie podłączony rzeczywisty przekaźnik.
+                  </p>
                   <form
                     onSubmit={async (e) => {
                       e.preventDefault();
-                      const clean = civilianDraft.trim();
-                      if (!clean || !onLaunchCivilianBroadcast) return;
-                      setSendingCivilianBroadcast(true);
+                      const clean = globalBroadcastDraft.trim();
+                      if (!clean || !onLaunchGlobalBroadcast) return;
+                      setSendingGlobalBroadcast(true);
                       try {
-                        await onLaunchCivilianBroadcast(clean, civilianBandLabel);
-                        setCivilianDraft('');
+                        await onLaunchGlobalBroadcast(clean, OMEGA1_GLOBAL_HYPERSPATIAL_BAND_LABEL);
+                        setGlobalBroadcastDraft('');
                       } finally {
-                        setSendingCivilianBroadcast(false);
+                        setSendingGlobalBroadcast(false);
                       }
                     }}
                     className="flex flex-col gap-2 sm:flex-row sm:items-center"
                   >
-                    <select
-                      aria-label="Pasmo cywilne hiperprzestrzeni"
-                      data-testid="select-civilian-band"
-                      value={civilianBandLabel}
-                      onChange={(e) => setCivilianBandLabel(e.target.value)}
-                      className="min-w-0 rounded-lg border border-cyan-500/30 bg-slate-950/90 px-2.5 py-1.5 font-mono text-[11px] text-cyan-100 focus:border-cyan-400 focus:outline-none sm:max-w-[260px]"
-                    >
-                      {CIVILIAN_HYPERSPATIAL_BANDS.map((band) => (
-                        <option key={band.id} value={band.label}>
-                          {band.label}
-                        </option>
-                      ))}
-                    </select>
                     <input
                       type="text"
-                      data-testid="input-civilian-broadcast"
-                      value={civilianDraft}
-                      onChange={(e) => setCivilianDraft(e.target.value)}
-                      placeholder="Wpisz treść transmisji na cały świat (pas cywilny)..."
+                      data-testid="input-omega1-global-broadcast"
+                      value={globalBroadcastDraft}
+                      onChange={(e) => setGlobalBroadcastDraft(e.target.value)}
+                      placeholder="Napisz globalną wiadomość z OMEGA-1..."
                       className="min-w-0 flex-1 rounded-lg border border-cyan-500/30 bg-slate-950/90 px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none"
                     />
                     <button
                       type="submit"
-                      data-testid="btn-send-civilian-broadcast"
-                      disabled={busy || sendingCivilianBroadcast || !civilianDraft.trim() || !onLaunchCivilianBroadcast}
+                      data-testid="btn-send-omega1-global-broadcast"
+                      disabled={busy || sendingGlobalBroadcast || !globalBroadcastDraft.trim() || !onLaunchGlobalBroadcast}
                       className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-cyan-400/50 bg-cyan-500/20 px-3 py-1.5 font-mono text-[11px] font-semibold text-cyan-100 transition-colors hover:bg-cyan-500/30 disabled:opacity-45"
                     >
                       <Radio className="h-3.5 w-3.5" />
-                      Nadaj transmisję na cały świat
+                      {sendingGlobalBroadcast ? 'Nadawanie…' : 'Nadaj globalnie'}
                     </button>
                   </form>
 
@@ -1688,19 +1685,19 @@ export const ChatCockpitView = memo(function ChatCockpitView({
 
                       <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-slate-400">
                         <span>
-                          Ostatnie odpowiedzi ({state.civilianHyperspatial.replies.slice(-10).length}/10)
+                          Przykładowe odpowiedzi · DEMO ({state.civilianHyperspatial.replies.slice(-10).length}/10)
                         </span>
-                        <span className="text-emerald-400">LIVE · Aktualizacja SSE</span>
+                        <span className="text-amber-300">Brak potwierdzonego zdalnego relay</span>
                       </div>
 
                       <div
-                        data-testid="civilian-replies-list"
+                        data-testid="omega1-global-replies-list"
                         className="max-h-48 space-y-1.5 overflow-y-auto pr-1"
                       >
                         {[...state.civilianHyperspatial.replies.slice(-10)].reverse().map((rep) => (
                           <div
                             key={rep.id}
-                            data-testid="civilian-reply-item"
+                            data-testid="omega1-global-reply-item"
                             className="flex flex-col gap-1.5 rounded-lg border border-slate-800/90 bg-slate-900/80 p-2 sm:flex-row sm:items-start sm:justify-between"
                           >
                             <div className="min-w-0 flex-1 space-y-0.5">
@@ -1715,7 +1712,7 @@ export const ChatCockpitView = memo(function ChatCockpitView({
                             <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                               <button
                                 type="button"
-                                data-testid="btn-civilian-reply"
+                                data-testid="btn-omega1-global-reply"
                                 onClick={() =>
                                   setExternalDraftRequest({
                                     text: `@${rep.senderName} `,
@@ -1729,19 +1726,34 @@ export const ChatCockpitView = memo(function ChatCockpitView({
                               <button
                                 type="button"
                                 disabled={busy}
-                                data-testid="btn-civilian-dialog"
+                                data-testid="btn-omega1-global-dialog"
                                 onClick={() => {
                                   const targetResponder =
                                     activeCustomAi?.id || siSphere?.activeResponder || 'operator_root';
                                   void onSendMessage(
-                                    `@${rep.senderName} Odbieramy Was na paśmie cywilnym — przechodzimy na bezpośredni dialog. Co u Was słychać?`,
+                                    `@${rep.senderName} Odbieramy Was na globalnym paśmie hiperprzestrzennym OMEGA-1 — przechodzimy na bezpośredni dialog. Co u Was słychać?`,
                                     undefined,
-                                    { channelId: 'monitor', responder: targetResponder }
+                                    { channelId: 'broadcast', responder: targetResponder }
                                   );
                                 }}
                                 className="rounded border border-emerald-500/45 bg-emerald-500/15 px-2 py-1 font-mono text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-45"
                               >
                                 Nawiąż dialog
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                data-testid="btn-hyperspatial-long-dialog"
+                                onClick={() =>
+                                  void onSendMessage(
+                                    `@${rep.senderName} Nawiązujemy długi dialog operacyjny z mostka OMEGA-1. Potwierdzamy transmisję, stan załogi, tlen, reaktor, kadłub i kolejne kroki ratunkowe. Podajcie pełny raport.`,
+                                    undefined,
+                                    { channelId: 'broadcast', responder: activeResponderId }
+                                  )
+                                }
+                                className="rounded-md border border-cyan-500/45 bg-cyan-500/15 px-2.5 py-1 font-mono text-[10px] font-semibold text-cyan-200 transition-colors hover:bg-cyan-500/25 disabled:opacity-45"
+                              >
+                                Kontynuuj dialog
                               </button>
                             </div>
                           </div>
@@ -1817,7 +1829,9 @@ export const ChatCockpitView = memo(function ChatCockpitView({
                   : getCustomAiAccentStyles(matchedCustomAi?.accentColor || 'amber');
                 const channelTag =
                   msg.channelId === 'monitor'
-                    ? 'Kanał 2 · GLOBAL'
+                    ? 'Kanał 2 · ALARMY HX'
+                    : msg.channelId === 'broadcast'
+                    ? 'Kanał 3 · GLOBAL OMEGA-1'
                     : msg.channelId === 'all'
                     ? 'WSZYSCY'
                     : 'Kanał 1 · Prywatny';
@@ -1917,6 +1931,11 @@ export const ChatCockpitView = memo(function ChatCockpitView({
                         </span>
                         <span className="font-semibold text-white">{ntf.shipName || ntf.shipId}</span>
                         <span className="text-slate-300">{ntf.title}</span>
+                        {ntf.source && (
+                          <span className="rounded border border-cyan-400/30 bg-cyan-400/10 px-1.5 py-0.5 text-[9px] font-bold text-cyan-300">
+                            {ntf.source}
+                          </span>
+                        )}
                       </div>
                       {ntf.metricLabel && ntf.metricValue && (
                         <span className="tabular-nums text-cyan-300">
@@ -2423,6 +2442,21 @@ export const ChatCockpitView = memo(function ChatCockpitView({
                         >
                           Nawiąż dialog
                         </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          data-testid="btn-hyperspatial-long-dialog"
+                          onClick={() =>
+                            void onSendMessage(
+                              `@${displayAuthor} Nawiązujemy długi dialog operacyjny z mostka OMEGA-1. Potwierdzamy transmisję, stan załogi, tlen, reaktor, kadłub i kolejne kroki ratunkowe. Podajcie pełny raport.`,
+                              undefined,
+                              { channelId: 'monitor', responder: activeResponderId }
+                            )
+                          }
+                          className="rounded-md border border-cyan-500/45 bg-cyan-500/15 px-2.5 py-1 font-mono text-[10px] font-semibold text-cyan-200 transition-colors hover:bg-cyan-500/25 disabled:opacity-45"
+                        >
+                          Kontynuuj dialog
+                        </button>
                         {!msg.id.startsWith('civ-') && (
                           <button
                             type="button"
@@ -2619,7 +2653,9 @@ export const ChatCockpitView = memo(function ChatCockpitView({
             externalDraftRequest={externalDraftRequest}
             placeholder={
               activeChannel === 'monitor'
-                ? 'Odpowiedz na transmisję w kanale Globalnym (@Nadawca ...) lub wywołaj nadawcę...'
+                ? 'Odpowiedz na alarm HX (@Nadawca ...) lub wywołaj nadawcę...'
+                : activeChannel === 'broadcast'
+                ? 'Nadaj tekst przez panel Globalna emisja OMEGA-1 powyżej...'
                 : activeCustomAi
                 ? `Napisz wiadomość lub polecenie do ${activeCustomAi.name}...`
                 : 'Wpisz polecenie (/root)...'

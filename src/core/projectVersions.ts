@@ -1,10 +1,11 @@
 import type { GlobalUiThemePresetId, OmegaSystemState } from './types';
 
-export const APP_FRONTEND_BUILD_VERSION = 'linux-jedi-v18.0.0';
-export const CURRENT_PROJECT_VERSION_ID = 'v18_0_linux_jedi_vm_desktop';
+export const APP_FRONTEND_BUILD_VERSION = 'linux-jedi-v19.0.0';
+export const CURRENT_PROJECT_VERSION_ID = 'v19_0_linux_jedi_full';
 
 export type ProjectVersionId =
   | typeof CURRENT_PROJECT_VERSION_ID
+  | 'v18_0_linux_jedi_vm_desktop'
   | 'v17_0_linux_jedi_vm_client'
   | 'v16_0_linux_jedi_omni_sphere'
   | 'v15_google_spacetime_modernization'
@@ -33,25 +34,26 @@ export interface ProjectVersionDescriptor {
 export const PROJECT_VERSIONS_CATALOG: readonly ProjectVersionDescriptor[] = [
   {
     id: CURRENT_PROJECT_VERSION_ID,
-    shortTag: 'v18.0 · VM DESKTOP',
-    title: 'Linux_Jedi v18.0 — VM Desktop',
-    subtitle: 'Cały interfejs jako pulpit VM · transmisja noVNC/RFB przez chroniony WSS',
-    brandTitle: 'Linux_Jedi',
-    brandVersion: 'v18.0 VM DESKTOP',
-    modulesVisualVersion: 'Linux_Jedi v18.0 · VM Desktop · noVNC · RFB/WSS',
+    shortTag: 'v19 · Client',
+    title: 'Linux_Jedi Client v19',
+    subtitle: 'Ziemia · Flota · SSH · MCP · Zdalny Pulpit',
+    brandTitle: 'Linux_Jedi Client',
+    brandVersion: 'v19',
+    modulesVisualVersion: 'Linux_Jedi Client v19 · SSH · MCP · noVNC',
     themePreset: 'cyber_emerald',
-    primaryTab: 'remote_link',
+    primaryTab: 'cockpit',
     projectCodes: [
+      'PROJECT-LINUX-JEDI-V19-FULL',
       'PROJECT-LINUX-JEDI-V18-VM-DESKTOP',
       'PROJECT-OMEGA1-LIVE-VM-NOVNC-STREAM',
     ],
     highlights: [
-      'Cały ekran aplikacji jest dedykowany rzeczywistemu pulpitowi VM przez noVNC/RFB.',
-      'Obraz ekranu przechodzi przez chroniony proxy WebSocket; MCP nie transportuje klatek.',
-      'Operator jawnie rozpoczyna sesję, podając skonfigurowany endpoint WSS i hasło VNC.',
+      'Pełny interfejs Omega_OS v17: mostek, czat, flota, MCP, moduły, terminal i biosfera.',
+      'Pełnoekranowy przełącznik z systemem operatorskim do zdalnego pulpitu VM noVNC/RFB.',
+      'Interaktywny czat pokazuje zadania, terminale, paski postępu, wykresy i działania systemowe.',
     ],
     summary:
-      'Linux_Jedi v18.0 jest dedykowanym widokiem pulpitu VM: połączenie noVNC/RFB przez uwierzytelniony proxy WSS zajmuje cały interfejs. Sesja wymaga jawnego uruchomienia przez operatora i hasła VNC; aplikacja nie uruchamia automatycznie tunelu SSH.',
+      'Linux_Jedi v19.0 zachowuje pełny zestaw modułów Omega_OS v17 i dodaje przełączalny tryb pełnoekranowego pulpitu VM. Połączenie noVNC/RFB pozostaje chronione uwierzytelnieniem operatora i nie jest transportowane przez MCP.',
   },
   {
     id: 'v17_0_linux_jedi_vm_client',

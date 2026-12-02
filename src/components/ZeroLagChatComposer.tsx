@@ -393,7 +393,7 @@ export const AiThinkingProgressBanner = memo(function AiThinkingProgressBanner({
       <div className="flex items-center justify-between gap-2 font-mono text-[11px]">
         <span className="inline-flex items-center gap-2 font-semibold text-cyan-200">
           <Loader2 className="h-3.5 w-3.5 animate-spin text-cyan-400" />
-          {responderLabel} przetwarza odpowiedź...
+          {responderLabel} · wykonuje zadanie
         </span>
         <span className="tabular-nums text-cyan-300">
           {(elapsedMs / 1000).toFixed(1)}s · {pct}%

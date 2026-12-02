@@ -84,11 +84,11 @@ export function ZenithSidebarRail({
 
   const navItems = useMemo(() => {
     const items: Array<{ id: CockpitTab; label: string; count?: string; icon: typeof Cpu }> = [
-      { id: 'cockpit', label: 'Mostek', count: 'LIVE', icon: Cpu },
-      { id: 'system_chat', label: 'Czat Systemowy', count: 'RING-0', icon: MessageSquare },
+      { id: 'cockpit', label: 'Centrum', count: 'LIVE', icon: Cpu },
+      { id: 'system_chat', label: 'Czat', count: '0 AI', icon: MessageSquare },
       {
         id: 'space_fleet',
-        label: 'Flota',
+        label: 'Flota Ziemi',
         count: `${fleetDisplayOnline}/${fleetDisplayTotal}`,
         icon: Rocket,
       },
