@@ -40,6 +40,7 @@ import type { UniversalCoreInteractiveAction } from './core/universalCoreEngine'
 import { resolveActiveAiDisplayName } from './core/linuxJediDirectives';
 import { APP_FRONTEND_BUILD_VERSION, type ProjectVersionId } from './core/projectVersions';
 import { getAiResponderMeta } from './core/ultimaCore';
+import { fetchWithOperatorToken } from './utils/operatorFetch';
 import type {
   AiPromptConfig,
   AiResponderId,
@@ -289,13 +290,13 @@ export default function App() {
       setSwitchingVersion(true);
       setError(null);
       try {
-        const res = await fetch('/api/omega/project-version', {
+        const res = await fetchWithOperatorToken('/api/omega/project-version', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           cache: 'no-store',
           body: JSON.stringify({
             versionId,
-            navigateToPrimaryTab: false,
+            navigateToPrimaryTab: true,
             reason: 'cockpit_version_switcher',
           }),
         });
@@ -852,7 +853,7 @@ export default function App() {
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch('/api/omega/exec', {
+      const res = await fetchWithOperatorToken('/api/omega/exec', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ command }),
@@ -1390,7 +1391,7 @@ export default function App() {
 
   const handleExecuteRemoteCommand = async (command: string): Promise<KernelExecResult | null> => {
     try {
-      const res = await fetch('/api/omega/exec', {
+      const res = await fetchWithOperatorToken('/api/omega/exec', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ command }),
@@ -1401,7 +1402,8 @@ export default function App() {
         notifySyncPeers(data.state);
       }
       return data;
-    } catch {
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Błąd autoryzacji terminala zdalnego.');
       return null;
     }
   };
@@ -2071,24 +2073,24 @@ export default function App() {
 
     const t0 = performance.now();
     try {
-      const res = await fetch('/mcp/omega_1', {
+      const res = await fetchWithOperatorToken('/mcp/linux-jedi', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           jsonrpc: '2.0',
           id: Date.now(),
           method: 'tools/call',
-          params: { name: 'omega1_ui_action', arguments: { action_id: targetId } },
+          params: { name: 'linux_jedi_mcp_ping', arguments: {} },
         }),
       });
       const elapsed = performance.now() - t0;
       appendAriaClickEvent({
         actor: activeAiNameRef.current,
-        actionLabel: `Auto-Klik MCP (${targetId})`,
+        actionLabel: `Linux_Jedi MCP ping (${targetId})`,
         targetUiId: targetId,
         latencyMs: elapsed,
         status: res.ok ? 'OK' : 'WARN',
-        detail: '/mcp/omega_1 · JSON-RPC 2.0',
+        detail: '/mcp/linux-jedi · JSON-RPC 2.0',
       });
     } catch {
       appendAriaClickEvent({

@@ -381,7 +381,7 @@ class SVLRealVisionEngine:
         ):
             if path.exists():
                 b64 = base64.b64encode(path.read_bytes()).decode("ascii")
-                return f"data:image/jpeg;base64,{b64}", "image/jpeg", f"Plik {path.relative_to(self.project_root)}"
+                return f"data:image/png;base64,{b64}", "image/png", f"Plik {path.relative_to(self.project_root)}"
         return None
 
     def get_status(self, ollama_host: str = "http://127.0.0.1:11434") -> dict[str, Any]:
@@ -406,8 +406,8 @@ class SVLRealVisionEngine:
             "presets": [
                 {
                     "id": "operator_vault_portrait",
-                    "name": "Portret Operatora (plik JPEG z zasobów)",
-                    "description": "Prawdziwy plik public/assets/avatar_operator.jpg",
+                    "name": "Portret Operatora (obraz PNG)",
+                    "description": "Obraz PNG zapisany w public/assets/avatar_operator.jpg",
                 },
             ],
             "serverRevision": self.kernel.get_server_revision(),

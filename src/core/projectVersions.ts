@@ -1,8 +1,11 @@
 import type { GlobalUiThemePresetId, OmegaSystemState } from './types';
 
-export const APP_FRONTEND_BUILD_VERSION = '2026.12.02-v15.0-chronos-prime-2030';
+export const APP_FRONTEND_BUILD_VERSION = 'linux-jedi-v17.0.0';
+export const CURRENT_PROJECT_VERSION_ID = 'v17_0_linux_jedi_vm_client';
 
 export type ProjectVersionId =
+  | typeof CURRENT_PROJECT_VERSION_ID
+  | 'v16_0_linux_jedi_omni_sphere'
   | 'v15_google_spacetime_modernization'
   | 'v14_google_timeline_alpha9'
   | 'v13_8_live_vm_novnc'
@@ -27,6 +30,46 @@ export interface ProjectVersionDescriptor {
 }
 
 export const PROJECT_VERSIONS_CATALOG: readonly ProjectVersionDescriptor[] = [
+  {
+    id: CURRENT_PROJECT_VERSION_ID,
+    shortTag: 'v17.0 · VM CLIENT',
+    title: 'Linux_Jedi v17.0 — Remote VM Client',
+    subtitle: 'Klient noVNC VM Linux_Jedi · chroniony strumień RFB/WSS · MCP do statusu',
+    brandTitle: 'Linux_Jedi',
+    brandVersion: 'v17.0 VM CLIENT',
+    modulesVisualVersion: 'Linux_Jedi v17.0 · noVNC · RFB/WSS · MCP status',
+    themePreset: 'cyber_emerald',
+    primaryTab: 'remote_link',
+    projectCodes: [
+      'PROJECT-LINUX-JEDI-V17-REMOTE-VM-CLIENT',
+      'PROJECT-OMEGA1-LIVE-VM-NOVNC-STREAM',
+    ],
+    highlights: [
+      'Klient pulpitu VM Linux_Jedi przez noVNC i chroniony proxy WebSocket RFB.',
+      'MCP służy do statusu; nie przenosi obrazu pulpitu.',
+      'Połączenie startuje na żądanie operatora; wymagany skonfigurowany adres WSS.',
+    ],
+    summary:
+      'Linux_Jedi v17.0 jako klient pulpitu VM: obraz przez uwierzytelniony proxy RFB/WSS, a status systemu przez istniejący MCP. Nie uruchamia automatycznie połączenia ani tunelu SSH.',
+  },
+  {
+    id: 'v16_0_linux_jedi_omni_sphere',
+    shortTag: 'v16.0 · OMNI-SPHERE',
+    title: 'Linux_Jedi v16.0 OMNI-SPHERE',
+    subtitle: 'Lokalny panel operatorski · 0 AI · terminal i pulpit zdalny chronione tokenem',
+    brandTitle: 'Linux_Jedi',
+    brandVersion: 'v16.0 OMNI-SPHERE',
+    modulesVisualVersion: 'Linux_Jedi v16.0 · 0 AI · Operator Auth · MCP',
+    themePreset: 'obsidian_mono',
+    primaryTab: 'cockpit',
+    projectCodes: ['PROJECT-LINUX-JEDI-V16-OMNI-SPHERE'],
+    highlights: [
+      'Poprzednia wersja lokalnego panelu operatorskiego Linux_Jedi.',
+      'Tryb 0 AI i wyłączone zadania w tle.',
+      'Terminal operatora, MCP oraz pulpit zdalny chronione uwierzytelnieniem.',
+    ],
+    summary: 'Linux_Jedi v16.0 OMNI-SPHERE z autoryzacją operatora i blokadą AI.',
+  },
   {
     id: 'v15_google_spacetime_modernization',
     shortTag: 'v15.0 · Chronos-Prime',
@@ -184,6 +227,10 @@ export function isValidProjectVersionId(value: unknown): value is ProjectVersion
   );
 }
 
+export function isSelectableProjectVersionId(value: unknown): value is ProjectVersionId {
+  return value === CURRENT_PROJECT_VERSION_ID;
+}
+
 export function resolveProjectVersionById(id?: string | null): ProjectVersionDescriptor {
   if (id) {
     const match = PROJECT_VERSIONS_CATALOG.find((item) => item.id === id);
@@ -193,27 +240,12 @@ export function resolveProjectVersionById(id?: string | null): ProjectVersionDes
 }
 
 export function getDefaultActiveProjectVersionId(
-  state: Pick<
+  _state: Pick<
     OmegaSystemState,
     'activeProjectVersionId' | 'googleTimelineRepo' | 'vmLiveStream' | 'spacetimeFilmMission' | 'chatProjects'
   >
 ): ProjectVersionId {
-  if (isValidProjectVersionId(state.activeProjectVersionId)) {
-    return state.activeProjectVersionId;
-  }
-  if (state.chatProjects?.some((p) => p.codeName === 'PROJECT-GOOGLE-CHRONOS-PRIME-2030-FLEET-V15')) {
-    return 'v15_google_spacetime_modernization';
-  }
-  if (state.googleTimelineRepo?.importedAndRunning) {
-    return 'v14_google_timeline_alpha9';
-  }
-  if (state.spacetimeFilmMission?.importedAndRunning) {
-    return 'v13_5_chronicles_omega1';
-  }
-  if (state.vmLiveStream?.missionActive) {
-    return 'v13_8_live_vm_novnc';
-  }
-  return 'v15_google_spacetime_modernization';
+  return CURRENT_PROJECT_VERSION_ID;
 }
 
 export interface ProjectVersionRuntimeStatus extends ProjectVersionDescriptor {
@@ -226,37 +258,16 @@ export interface ProjectVersionRuntimeStatus extends ProjectVersionDescriptor {
 export function buildProjectVersionsStatusList(
   state: OmegaSystemState
 ): ProjectVersionRuntimeStatus[] {
-  const activeId = getDefaultActiveProjectVersionId(state);
-  const projects = state.chatProjects || [];
+  const descriptor = PROJECT_VERSIONS_CATALOG[0];
+  const matchedProjectsCount = (state.chatProjects || []).filter((project) =>
+    descriptor.projectCodes.includes(project.codeName)
+  ).length;
 
-  return PROJECT_VERSIONS_CATALOG.map((descriptor) => {
-    const matched = projects.filter((p) => descriptor.projectCodes.includes(p.codeName));
-    const isDeployed =
-      matched.length > 0 ||
-      descriptor.id === 'v15_google_spacetime_modernization' ||
-      (descriptor.id === 'v14_google_timeline_alpha9' && Boolean(state.googleTimelineRepo?.importedAndRunning)) ||
-      (descriptor.id === 'v13_8_live_vm_novnc' && Boolean(state.vmLiveStream?.missionActive)) ||
-      (descriptor.id === 'v13_5_chronicles_omega1' && Boolean(state.spacetimeFilmMission?.importedAndRunning)) ||
-      descriptor.id === 'v13_0_linux_jedi_gui' ||
-      descriptor.id === 'v11_5_omega_ultimate_sync';
-
-    const latestIso = matched
-      .map((m) => m.lastSyncedAtIso)
-      .filter(Boolean)
-      .sort()
-      .pop();
-
-    return {
-      ...descriptor,
-      isActive: descriptor.id === activeId,
-      isDeployed,
-      matchedProjectsCount: matched.length,
-      lastSyncedAtIso:
-        latestIso ||
-        (descriptor.id === 'v14_google_timeline_alpha9'
-          ? state.googleTimelineRepo?.launchedAtIso
-          : undefined) ||
-        state.lastSyncedAt,
-    };
-  });
+  return [{
+    ...descriptor,
+    isActive: true,
+    isDeployed: true,
+    matchedProjectsCount,
+    lastSyncedAtIso: state.lastSyncedAt,
+  }];
 }

@@ -31,6 +31,7 @@ import {
   getShipMissions,
 } from '../core/liveFleetSync';
 import type { FleetCommandActionType, OmegaSystemState } from '../core/types';
+import { fetchWithOperatorToken } from '../utils/operatorFetch';
 import { ExoSeedCentralCommandPanel } from './ExoSeedCentralCommandPanel';
 import { FleetTelemetryCharts } from './FleetTelemetryCharts';
 import { OmegaShieldV7Panel } from './OmegaShieldV7Panel';
@@ -104,14 +105,14 @@ export function SpaceFleetCommandView({
   const handleIngestOmega1 = async () => {
     setIngestingOmega1(true);
     try {
-      await fetch('/mcp/omega_1', {
+      await fetchWithOperatorToken('/mcp/linux-jedi', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           jsonrpc: '2.0',
           id: 'fleet-ingest-omega1',
           method: 'tools/call',
-          params: { name: 'omega1_telemetry', arguments: {} },
+          params: { name: 'linux_jedi_remote_telemetry', arguments: {} },
         }),
       }).catch(() => null);
       await onFleetAction('fleet_sync', 'OMEGA-1');

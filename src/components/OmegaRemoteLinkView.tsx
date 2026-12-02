@@ -113,8 +113,8 @@ export function OmegaRemoteLinkView({
         ghCliAvailable: Boolean(data.ghCliAvailable),
         error: data.error || data.message || null,
       });
-      if (Array.isArray(payload.svlCoreCommits)) {
-        setRepoCommits(payload.svlCoreCommits);
+      if (Array.isArray(payload.linuxJediCommits)) {
+        setRepoCommits(payload.linuxJediCommits);
       }
       if (Array.isArray(payload.integrationLayers)) {
         setIntegrationLayers(payload.integrationLayers);

@@ -1,8 +1,12 @@
 {
-  "name": "3_ Linux_JEDI_zdalnie",
-  "description": "System linux Jedi zdalnie przez hybrydę Mcp i ssh",
+  "name": "Linux_Jedi v17.0",
+  "description": "Linux_Jedi v17.0 VM Client — klient pulpitu VM przez noVNC i chroniony WebSocket",
   "requestFramePermissions": [],
   "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+    "OPERATOR_AUTHENTICATED_DIAGNOSTICS",
+    "READ_ONLY_LINUX_JEDI_MCP",
+    "NOVNC_VM_DESKTOP_CLIENT",
+    "ZERO_AI_LOCKDOWN",
+    "NO_BACKGROUND_TASKS"
   ]
 }

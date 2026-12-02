@@ -439,7 +439,7 @@ test('Google Centrum Zarządzania Flotą Ziemską (PROJECT-OMEGA-ULTIMATE-SPACET
     },
   ]);
 
-  assert.equal(purgeRes.state.ariaProactiveChatEnabled, true);
+  assert.equal(purgeRes.state.ariaProactiveChatEnabled, false);
   assert.equal(purgeRes.state.removedSubsystems?.fleet, true);
   assert.equal(purgeRes.state.removedSubsystems?.missions, true);
   assert.equal(purgeRes.state.removedSubsystems?.biosphere, true);
@@ -476,7 +476,7 @@ test('Google Centrum Zarządzania Flotą Ziemską (PROJECT-OMEGA-ULTIMATE-SPACET
     },
   ]);
 
-  assert.equal(launchRes.state.ariaProactiveChatEnabled, true);
+  assert.equal(launchRes.state.ariaProactiveChatEnabled, false);
   assert.equal(launchRes.state.removedSubsystems?.fleet, false);
   assert.equal(launchRes.state.removedSubsystems?.missions, false);
   assert.equal(launchRes.state.removedSubsystems?.biosphere, true);

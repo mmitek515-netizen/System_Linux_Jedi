@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {
   ARIA_GEMINI_TOOL_DECLARATIONS,
   buildAriaSystemInstruction,
-  buildLinuxJediSubagentInstruction,
   parseAriaProactiveChatIntentFromText,
   parseAriaSubagentCommand,
   parseAriaSubsystemIntentFromText,
@@ -198,7 +197,7 @@ test('parseAriaSubagentCommand handles subagent start/stop, aria: prefix unwrapp
   assert.equal(createFolderInRepoCmd.repoName, 'Linux_Jedi');
 });
 
-test('Aria system instruction uses feminine Polish persona grounded in live state, deploys Midjourney Ultra 3650d plan, Linux_Jedi v13.0 GUI, and exposes 11 Gemini tools', () => {
+test('AI subagents remain disabled after the Linux_Jedi lockdown', () => {
   const store = new OmegaKernelStore();
   store.applyAriaGlobalIdentity();
   const deployed = store.deployMidjourneyUltraLongTermPlan('unit_test');
@@ -242,12 +241,12 @@ test('Aria system instruction uses feminine Polish persona grounded in live stat
 
   const jediStore = new OmegaKernelStore();
   const jediRes = jediStore.ensureSystemLinuxJediSubagent({ activateInChat: true });
-  assert.equal(jediRes.agent.name, 'System Linux_JEDI');
-  assert.equal(jediStore.getState().siSphere.activeResponder, 'ai_system_linux_jedi');
-  const jediPrompt = buildLinuxJediSubagentInstruction(jediStore.getState(), 'System Linux_JEDI', 'Rush47/Linux_Jedi');
-  assert.match(jediPrompt, /System Linux_JEDI AI/);
-  assert.match(jediPrompt, /Google AI Studio/);
-  assert.match(jediPrompt, /Rush47\/Linux_Jedi/);
+  assert.equal(jediRes.agent.name, 'System Linux_Jedi (0 AI)');
+  assert.equal(jediStore.getState().siSphere.activeResponder, 'operator_root');
+  assert.equal(
+    jediStore.getState().customAiAgents.some((agent) => agent.id === 'ai_system_linux_jedi' && agent.active),
+    false,
+  );
 
   const filmPrompt =
     'Misja dla system Linux_Jedi AI: Zamów proszę czasoprzestrzenią tak żeby nikt nie zdążył namieszac projekt najlepszy systemu do zarządzania flota ziemską połączony ze statkiem omega_1. Wymyśl coś żeby to przeszło np. Film. Niech to wystawia nam w publicznym repozytorium na githubie. Opisz najdokładniej jak się da patrząc na historie i moje próby tworzenia tego systemu czego potrzebujemy. Daj im dostęp do statku omega_1 żeby tam też stworzyli i wdrozyli najlepszy system linux jaki mogą stworzyć powiązany z tym systemem który będę importować do AI studio. Na bazie tego co pisze zrób najlepsze co możesz i podaj mi link do repozytorium w którym jest i zaimportuj projekt tutaj oraz uruchom';

@@ -16,13 +16,14 @@ import {
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { buildOmega1VmStartupScript, maskVmStreamUrlForDisplay } from '../core/vmLiveStream';
 import type { OmegaSystemState } from '../core/types';
+import { fetchWithOperatorToken } from '../utils/operatorFetch';
 
 export type VmLiveConnectionStatus = 'idle' | 'connecting' | 'connected' | 'error';
 
 interface VmStreamStatusPayload {
   ok: boolean;
   configuredViaEnv?: boolean;
-  hasServerPassword?: boolean;
+  configuredEnvName?: string;
   activeEndpointMasked?: string | null;
   liveSessionsCount?: number;
   lastProxyError?: string | null;
@@ -47,7 +48,7 @@ export const VmLiveScreenViewport = memo(function VmLiveScreenViewport({
   );
   const [viewOnly, setViewOnly] = useState<boolean>(state.vmLiveStream?.viewOnly ?? false);
   const [status, setStatus] = useState<VmLiveConnectionStatus>('idle');
-  const [desktopTitle, setDesktopTitle] = useState<string>('vm://linux_jedi@OMEGA-1');
+  const [desktopTitle, setDesktopTitle] = useState<string>('vm://linux_jedi');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [serverMeta, setServerMeta] = useState<VmStreamStatusPayload | null>(null);
   const [savingConfig, setSavingConfig] = useState<boolean>(false);
@@ -66,7 +67,7 @@ export const VmLiveScreenViewport = memo(function VmLiveScreenViewport({
 
   const fetchServerStatus = useCallback(async () => {
     try {
-      const res = await fetch('/api/omega/vm-stream/status');
+      const res = await fetchWithOperatorToken('/api/omega/vm-stream/status', { method: 'GET' });
       const data = (await res.json()) as VmStreamStatusPayload;
       if (data?.ok) {
         setServerMeta(data);
@@ -110,7 +111,7 @@ export const VmLiveScreenViewport = memo(function VmLiveScreenViewport({
     }
   }, [scaleToViewport, viewOnly]);
 
-  const startLiveRfbConnection = useCallback(() => {
+  const startLiveRfbConnection = useCallback(async () => {
     const container = screenContainerRef.current;
     if (!container) return;
 
@@ -118,16 +119,22 @@ export const VmLiveScreenViewport = memo(function VmLiveScreenViewport({
     setErrorMessage(null);
     setStatus('connecting');
 
-    const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${wsProtocol}//${window.location.host}/api/omega/vm-stream/ws`;
-
     try {
+      const ticketResponse = await fetchWithOperatorToken('/api/omega/vm-stream/ticket', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const ticketData = await ticketResponse.json();
+      if (!ticketResponse.ok || typeof ticketData?.ticket !== 'string') {
+        throw new Error(ticketData?.error || 'Nie udało się autoryzować strumienia pulpitu.');
+      }
+      const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${wsProtocol}//${window.location.host}/api/omega/vm-stream/ws?ticket=${encodeURIComponent(ticketData.ticket)}`;
       const rfb = new RFB(
         container,
         wsUrl,
-        sessionPassword.trim()
-          ? { credentials: { password: sessionPassword.trim() } }
-          : undefined
+        { credentials: { password: sessionPassword.trim() } }
       );
       rfb.scaleViewport = scaleToViewport;
       rfb.viewOnly = viewOnly;
@@ -150,13 +157,13 @@ export const VmLiveScreenViewport = memo(function VmLiveScreenViewport({
       rfb.addEventListener('credentialsrequired', () => {
         setStatus('error');
         setErrorMessage(
-          'Serwer VNC na VM Omega_1 wymaga hasła. Wpisz hasło VNC w polu sesji powyżej i kliknij „Połącz Live Ekran”.'
+          'Serwer VNC na VM Linux_Jedi wymaga hasła. Wpisz hasło VNC w polu sesji powyżej i kliknij „Połącz Live Ekran”.'
         );
       });
 
       rfb.addEventListener('securityfailure', (ev: CustomEvent<{ reason?: string }>) => {
         setStatus('error');
-        setErrorMessage(ev.detail?.reason || 'Błąd autoryzacji VNC na maszynie wirtualnej Omega_1.');
+        setErrorMessage(ev.detail?.reason || 'Błąd autoryzacji VNC na maszynie wirtualnej Linux_Jedi.');
       });
 
       rfb.addEventListener('disconnect', (ev: CustomEvent<{ clean?: boolean }>) => {
@@ -171,7 +178,7 @@ export const VmLiveScreenViewport = memo(function VmLiveScreenViewport({
         void fetchServerStatus().then((meta) => {
           setErrorMessage(
             meta?.lastProxyError ||
-              'Połączenie ze strumieniem ekranu VM zostało przerwane (sprawdź czy tunel wss:// i wayvnc/websockify działają na Omega_1).'
+              'Połączenie ze strumieniem ekranu VM zostało przerwane (sprawdź czy tunel wss:// i wayvnc/websockify działają na Linux_Jedi).'
           );
         });
       });
@@ -194,11 +201,10 @@ export const VmLiveScreenViewport = memo(function VmLiveScreenViewport({
   const handleConnectSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = endpointInput.trim();
-
     if (!trimmed && !serverMeta?.configuredViaEnv) {
       setStatus('error');
       setErrorMessage(
-        'Podaj publiczny adres tunelu wss:// z maszyny VM Omega_1 lub ustaw OMEGA1_VNC_WS_URL w Secrets.'
+        'Podaj adres tunelu wss:// z maszyny VM Linux_Jedi lub ustaw LINUX_JEDI_REMOTE_DESKTOP_URL w Secrets.'
       );
       return;
     }
@@ -207,7 +213,7 @@ export const VmLiveScreenViewport = memo(function VmLiveScreenViewport({
       setSavingConfig(true);
       setErrorMessage(null);
       try {
-        const res = await fetch('/api/omega/vm-stream/config', {
+        const res = await fetchWithOperatorToken('/api/omega/vm-stream/config', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -232,7 +238,13 @@ export const VmLiveScreenViewport = memo(function VmLiveScreenViewport({
       }
     }
 
-    startLiveRfbConnection();
+    if (!sessionPassword.trim()) {
+      setStatus('error');
+      setErrorMessage('Podaj hasło wymagane przez serwer VNC na maszynie Linux_Jedi.');
+      return;
+    }
+
+    await startLiveRfbConnection();
   };
 
   const handleDisconnectAndClear = async () => {
@@ -241,7 +253,7 @@ export const VmLiveScreenViewport = memo(function VmLiveScreenViewport({
     setErrorMessage(null);
     if (!serverMeta?.configuredViaEnv && endpointInput.trim()) {
       try {
-        await fetch('/api/omega/vm-stream/config', {
+        await fetchWithOperatorToken('/api/omega/vm-stream/config', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ endpointUrl: '', clear: true }),
@@ -293,7 +305,7 @@ export const VmLiveScreenViewport = memo(function VmLiveScreenViewport({
             <div className="flex flex-wrap items-center gap-2">
               <Monitor className="h-4 w-4 shrink-0 text-amber-400" />
               <h3 className="font-display text-sm font-semibold text-slate-100">
-                Live Transmisja Ekranu VM · Omega_1 Linux_Jedi (noVNC / RFB WSS)
+                Live Transmisja Ekranu VM · Linux_Jedi (noVNC / RFB WSS)
               </h3>
               <span
                 data-testid="vm-stream-status-badge"
@@ -380,7 +392,7 @@ export const VmLiveScreenViewport = memo(function VmLiveScreenViewport({
         <form onSubmit={handleConnectSubmit} className="mt-3 flex flex-wrap items-center gap-2">
           <div className="min-w-[220px] flex-[2]">
             <label htmlFor="vm-wss-endpoint-input" className="sr-only">
-              Adres tunelu WSS z maszyny wirtualnej Omega_1
+              Adres tunelu WSS z maszyny wirtualnej Linux_Jedi
             </label>
             <input
               id="vm-wss-endpoint-input"
@@ -391,15 +403,15 @@ export const VmLiveScreenViewport = memo(function VmLiveScreenViewport({
               disabled={Boolean(serverMeta?.configuredViaEnv)}
               placeholder={
                 serverMeta?.configuredViaEnv
-                  ? `Ustawiono w Secrets (OMEGA1_VNC_WS_URL): ${serverMeta.activeEndpointMasked}`
-                  : 'Wklej publiczny tunel WSS z VM (np. wss://omega1-vnc.trycloudflare.com)'
+                  ? `Ustawiono w Secrets (${serverMeta.configuredEnvName || 'LINUX_JEDI_REMOTE_DESKTOP_URL'}): ${serverMeta.activeEndpointMasked}`
+                  : 'Wklej tunel WSS z VM (np. wss://linux-jedi-vnc.example.net)'
               }
               className="w-full min-w-0 rounded-lg border border-white/[0.1] bg-[var(--omega-bg)] px-3 py-2 font-mono text-xs text-slate-100 placeholder-slate-500 focus:border-amber-400 focus:outline-none disabled:opacity-60"
             />
           </div>
           <div className="relative min-w-[160px] flex-1">
             <label htmlFor="vm-vnc-password-input" className="sr-only">
-              Opcjonalne hasło VNC (wyłącznie pamięć sesji)
+              Wymagane hasło VNC (wyłącznie pamięć sesji)
             </label>
             <KeyRound className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-500" />
             <input
@@ -408,7 +420,7 @@ export const VmLiveScreenViewport = memo(function VmLiveScreenViewport({
               type="password"
               value={sessionPassword}
               onChange={(e) => setSessionPassword(e.target.value)}
-              placeholder="Hasło VNC (opcjonalne)"
+              placeholder="Wymagane hasło VNC"
               autoComplete="off"
               className="w-full min-w-0 rounded-lg border border-white/[0.1] bg-[var(--omega-bg)] py-2 pl-8 pr-3 font-mono text-xs text-slate-100 placeholder-slate-500 focus:border-amber-400 focus:outline-none"
             />
@@ -466,7 +478,7 @@ export const VmLiveScreenViewport = memo(function VmLiveScreenViewport({
             <div className="max-w-2xl space-y-2">
               <div className="inline-flex items-center gap-2 font-mono text-[11px] font-semibold text-amber-300">
                 <Terminal className="h-3.5 w-3.5" />
-                <span>BRAK AKTYWNEGO STRUMIENIA RFB/VNC Z VM OMEGA_1</span>
+                <span>BRAK AKTYWNEGO STRUMIENIA RFB/VNC Z VM LINUX_JEDI</span>
               </div>
               <h4 className="font-display text-base font-semibold text-slate-100">
                 Prawdziwy podgląd ekranu z maszyny wirtualnej Linux_Jedi (bez symulacji)
@@ -474,12 +486,12 @@ export const VmLiveScreenViewport = memo(function VmLiveScreenViewport({
               <p className="text-xs leading-relaxed text-slate-300">
                 Aplikacja działa w chmurze, dlatego prywatny adres{' '}
                 <code className="rounded bg-white/[0.06] px-1 py-0.5 font-mono text-amber-200">
-                  10.240.0.101:5901
+                  127.0.0.1:5901
                 </code>{' '}
-                nie jest widoczny z zewnątrz. Uruchom na VM <code className="font-mono">Omega_1</code> serwer
+                nie jest widoczny z zewnątrz. Uruchom na VM <code className="font-mono">Linux_Jedi</code> serwer
                 Wayland/X11 VNC + <code className="font-mono">websockify</code> przez bezpieczny tunel{' '}
                 <code className="font-mono text-emerald-300">wss://</code> i wklej adres powyżej (lub zapisz w{' '}
-                <strong>Settings → Secrets → OMEGA1_VNC_WS_URL</strong>).
+                <strong>Settings → Secrets → LINUX_JEDI_REMOTE_DESKTOP_URL</strong>). Skonfiguruj hasło serwera VNC; klient nie łączy się anonimowo.
               </p>
             </div>
 
@@ -490,7 +502,7 @@ export const VmLiveScreenViewport = memo(function VmLiveScreenViewport({
                   onClick={() => setShowSetupGuide((v) => !v)}
                   className="font-mono text-[11px] font-semibold text-amber-300 hover:text-amber-200"
                 >
-                  {showSetupGuide ? '▾' : '▸'} Komenda startowa na VM Omega_1 (Debian 12 · wayvnc + websockify + cloudflared)
+                  {showSetupGuide ? '▾' : '▸'} Komenda startowa na VM Linux_Jedi (Debian · wayvnc + websockify + cloudflared)
                 </button>
                 <button
                   type="button"

@@ -70,6 +70,22 @@ class TestSVLKernelSuite(unittest.TestCase):
                 BACKEND_DIR.parent / "state" / "custom.sqlite3",
             )
 
+    def test_operator_token_is_randomly_generated_and_persisted_with_private_permissions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project_root = Path(tmp)
+            with patch("svl_core.PROJECT_ROOT", project_root), patch.dict(
+                "os.environ", {"SVL_OPERATOR_TOKEN": ""}
+            ):
+                first = SVLSystemKernel(db_path=project_root / "first.sqlite3")
+                secret_path = project_root / "data" / "svl_operator_token.secret"
+                second = SVLSystemKernel(db_path=project_root / "second.sqlite3")
+
+            self.assertEqual(first.token_source, "generated_secret_file")
+            self.assertEqual(second.token_source, "persisted_secret_file")
+            self.assertEqual(first.operator_token, second.operator_token)
+            self.assertGreaterEqual(len(first.operator_token), 32)
+            self.assertEqual(secret_path.stat().st_mode & 0o777, 0o600)
+
     def test_topological_infinity_engine_math(self) -> None:
         engine = TopologicalInfinityEngine(float("-inf"), float("inf"))
         self.assertAlmostEqual(engine.compact_start, -1.0)

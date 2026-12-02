@@ -57,7 +57,10 @@ class SvlFileLoggerTests(unittest.TestCase):
             old_env = os.environ.get("SVL_LOG_DIR")
             os.environ["SVL_LOG_DIR"] = str(log_dir)
             try:
-                kernel = SVLSystemKernel(db_path=str(db_path))
+                kernel = SVLSystemKernel(
+                    db_path=str(db_path),
+                    operator_token="test_operator_token_with_more_than_32_chars_abcdef",
+                )
                 kernel.record_audit("operator", "TEST_AUDIT_ACTION", "unit-target", "OK", "Szczegóły audytu")
                 kernel.record_terminal_entry("ssh", "stdout", "uid=0(root)", command="id")
 

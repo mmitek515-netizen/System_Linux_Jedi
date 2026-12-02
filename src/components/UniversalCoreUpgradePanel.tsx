@@ -14,6 +14,7 @@ import type {
   UniversalCoreInteractiveAction,
   UniversalCoreUpgradeState,
 } from '../core/universalCoreEngine';
+import { fetchWithOperatorToken } from '../utils/operatorFetch';
 
 interface UniversalCoreUpgradePanelProps {
   universalCore: UniversalCoreUpgradeState;
@@ -94,7 +95,7 @@ export function UniversalCoreUpgradePanel({
     setProbingMcp(true);
     const t0 = performance.now();
     try {
-      const listRes = await fetch('/mcp/svl', {
+      const listRes = await fetchWithOperatorToken('/mcp/linux-jedi', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
@@ -102,14 +103,14 @@ export function UniversalCoreUpgradePanel({
       const listJson = await listRes.json();
       const tools = Array.isArray(listJson?.result?.tools) ? listJson.result.tools : [];
 
-      const callRes = await fetch('/mcp/svl', {
+      const callRes = await fetchWithOperatorToken('/mcp/linux-jedi', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           jsonrpc: '2.0',
           id: 2,
           method: 'tools/call',
-          params: { name: 'omega_system_status', arguments: {} },
+          params: { name: 'linux_jedi_status', arguments: {} },
         }),
       });
       const callJson = await callRes.json();

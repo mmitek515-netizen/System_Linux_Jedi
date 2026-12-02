@@ -62,7 +62,7 @@ import {
 import { reconcileLiveFleetState } from './liveFleetSync';
 import {
   APP_FRONTEND_BUILD_VERSION,
-  isValidProjectVersionId,
+  CURRENT_PROJECT_VERSION_ID,
   resolveProjectVersionById,
   type ProjectVersionId,
 } from './projectVersions';
@@ -481,7 +481,13 @@ export class OmegaKernelStore {
   private chatProjects: ChatDeployedProject[] = [];
   private delta9: Delta9ProjectState = buildDefaultDelta9State();
   private aiPromptConfig: AiPromptConfig = { ...DEFAULT_AI_PROMPT_CONFIG };
-  private uiDesign: GlobalUiDesignState = buildDefaultGlobalUiDesignState();
+  private uiDesign: GlobalUiDesignState = {
+    ...buildDefaultGlobalUiDesignState(),
+    brandTitle: 'Linux_Jedi',
+    brandVersion: 'v17.0 VM CLIENT',
+    modulesVisualVersion: 'Linux_Jedi v17.0 · noVNC · RFB/WSS · MCP status',
+    activeWorkspaceTab: 'remote_link',
+  };
   private omega1Sovereign: Omega1SovereignState = createDefaultOmega1SovereignState(new Date().toISOString());
   private universalCore: UniversalCoreUpgradeState = createDefaultUniversalCoreState(new Date().toISOString());
   private linuxJediDirectives: LinuxJediChatDirectivesState = createDefaultLinuxJediDirectivesState(new Date().toISOString());
@@ -490,7 +496,7 @@ export class OmegaKernelStore {
   private googleTimelineRepo: GoogleTimelineFleetRepoState | null = null;
   private vmLiveStream: VmLiveStreamConfigState = buildDefaultVmLiveStreamState(new Date().toISOString());
   private radialSphereV16: RadialSphereV16State = buildDefaultRadialSphereV16State(true);
-  private activeProjectVersionId: ProjectVersionId = 'v14_google_timeline_alpha9';
+  private activeProjectVersionId: ProjectVersionId = CURRENT_PROJECT_VERSION_ID;
   private civilianTickCounter = 0;
   private blueprint: BlueprintSystemState;
   private aiStudioSelfMod: AiStudioSelfModState;
@@ -2458,27 +2464,14 @@ export class OmegaKernelStore {
             : defSphere.processedCommands,
       };
     }
-    if (isValidProjectVersionId(snapshot.activeProjectVersionId)) {
-      this.activeProjectVersionId = snapshot.activeProjectVersionId;
-    } else if (this.googleTimelineRepo?.importedAndRunning) {
-      this.activeProjectVersionId = 'v14_google_timeline_alpha9';
-    } else if (this.spacetimeFilmMission?.importedAndRunning) {
-      this.activeProjectVersionId = 'v13_5_chronicles_omega1';
-    } else if (this.vmLiveStream?.missionActive) {
-      this.activeProjectVersionId = 'v13_8_live_vm_novnc';
-    } else {
-      this.activeProjectVersionId = 'v14_google_timeline_alpha9';
-    }
-    // Reconcile persisted UI branding if an older sync reverted it to Linux_Jedi v13.0-JEDI while a newer version is active
-    if (
-      this.activeProjectVersionId !== 'v13_0_linux_jedi_gui' &&
-      (this.uiDesign.brandTitle === 'Linux_Jedi' ||
-        this.uiDesign.brandVersion === 'v13.0-JEDI' ||
-        (this.activeProjectVersionId === 'v14_google_timeline_alpha9' &&
-          /chronicles/i.test(this.uiDesign.brandTitle || '')))
-    ) {
-      this.applyActiveProjectVersionBranding('snapshot_reconcile_active_version', false);
-    }
+    this.activeProjectVersionId = CURRENT_PROJECT_VERSION_ID;
+    this.uiDesign = {
+      ...this.uiDesign,
+      brandTitle: 'Linux_Jedi',
+      brandVersion: 'v17.0 VM CLIENT',
+      modulesVisualVersion: 'Linux_Jedi v17.0 · noVNC · RFB/WSS · MCP status',
+      activeWorkspaceTab: 'remote_link',
+    };
     if (snapshot.aiStudioSelfMod && typeof snapshot.aiStudioSelfMod === 'object') {
       const savedSelf = snapshot.aiStudioSelfMod;
       this.aiStudioSelfMod = {
@@ -8166,6 +8159,13 @@ export class OmegaKernelStore {
         missionActive: true,
         lastUpdatedIso: nowIso,
       };
+    } else if (descriptor.id === CURRENT_PROJECT_VERSION_ID) {
+      this.vmLiveStream = {
+        ...this.vmLiveStream,
+        targetNodeLabel: 'vm://linux_jedi (Debian · Wayland/VNC)',
+        protocol: 'RFB_NOVNC_WSS',
+        lastUpdatedIso: nowIso,
+      };
     }
 
     this.applyActiveProjectVersionBranding(reason, Boolean(options?.navigateToPrimaryTab));
@@ -8187,20 +8187,20 @@ export class OmegaKernelStore {
     this.vmLiveStream = {
       ...this.vmLiveStream,
       missionActive: true,
-      targetNodeLabel: 'vm://linux_jedi@OMEGA-1 (Debian 12.12 · Wayland/VNC)',
+      targetNodeLabel: 'vm://linux_jedi (Debian · Wayland/VNC)',
       protocol: 'RFB_NOVNC_WSS',
       lastUpdatedIso: nowIso,
     };
     this.deployChatProject({
       codeName: 'PROJECT-OMEGA1-LIVE-VM-NOVNC-STREAM',
-      title: 'Live Transmisja Ekranu VM Omega_1 · Linux_Jedi (noVNC / WebSocket RFB)',
+      title: 'Linux_Jedi v17 — Klient pulpitu VM (noVNC / WebSocket RFB)',
       summary:
-        'Rzeczywista transmisja ekranu maszyny wirtualnej vm://linux_jedi@OMEGA-1 przez natywnego klienta noVNC (@novnc/novnc) oraz proxy WebSocket RFB (/api/omega/vm-stream/ws) z ochroną SSRF i obsługą tunelu wss:// (wayvnc/websockify/cloudflared).',
+        'Transmisja ekranu maszyny wirtualnej Linux_Jedi przez natywnego klienta noVNC (@novnc/novnc) oraz proxy WebSocket RFB (/api/omega/vm-stream/ws). Serwer VNC musi wymagać hasła; adres WSS jest konfigurowany przez operatora.',
       components: [
         'noVNC RFB Client (@novnc/novnc)',
         'WebSocket Binary RFB Proxy (/api/omega/vm-stream/ws)',
         'SSRF & Private-IP Tunnel Guard (wss://)',
-        'Omega_1 VM Startup Guide (wayvnc + websockify + cloudflared)',
+        'Linux_Jedi VM Startup Guide (wayvnc + websockify + cloudflared)',
       ],
       assignedAiId: this.customAiAgents.length === 0 ? 'operator_root' : 'ai_system_linux_jedi',
       assignedAiName:
@@ -8212,9 +8212,9 @@ export class OmegaKernelStore {
     this.recordLedger(
       'omega_remote_link_novnc',
       'activate_vm_live_screen_mission',
-      'vm://linux_jedi@OMEGA-1',
+      'vm://linux_jedi',
       0,
-      `Aktywowano live transmisję ekranu VM Omega_1 Linux_Jedi (noVNC WSS · ${reason})`
+      `Aktywowano klienta pulpitu VM Linux_Jedi (noVNC WSS · ${reason})`
     );
     this.lastSyncedAt = nowIso;
     this.bumpRevision();

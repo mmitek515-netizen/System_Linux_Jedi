@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { computeLiveFleetSummary, isShipOnline } from '../core/liveFleetSync';
 import type { FleetCommandActionType, OmegaSystemState, SubsystemKey } from '../core/types';
+import { fetchWithOperatorToken } from '../utils/operatorFetch';
 import { LinuxJediRemoteDesktopGui } from './LinuxJediRemoteDesktopGui';
 import type { CockpitTab } from './Ring0Header';
 
@@ -217,10 +218,10 @@ export const ZenithOverviewDeck = memo(function ZenithOverviewDeck({
           className="group rounded-xl border border-slate-800 bg-[#101622] p-4 text-left transition-colors hover:border-emerald-400/50"
         >
           <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
-            Moduły · MCP · Aria
+            Linux_Jedi · MCP · Operator
           </div>
           <div className="mt-1 font-display text-xl font-bold tracking-tight tabular-nums text-emerald-400">
-            {liveSummary.activeModules}/{liveSummary.totalModules} · 18 MCP
+            {liveSummary.activeModules}/{liveSummary.totalModules} · 4 MCP
           </div>
           <div className="mt-1 font-mono text-[11px] text-slate-400">
             {liveSummary.totalBiodomes} biokopuł · {liveSummary.totalOutposts} placówek · Czat Auto: {state.ariaProactiveChatEnabled ? 'WŁ' : 'WYŁ'}
@@ -317,7 +318,7 @@ export const ZenithOverviewDeck = memo(function ZenithOverviewDeck({
             <span className="text-slate-600">|</span>
             <span className="text-amber-300">Twierdzenie Generatora (Aksjomaty A1-A3 · X* = Φ_100⁻¹(E)): ZAPISANE</span>
             <span className="text-slate-600">|</span>
-            <span className="text-emerald-200">Tryb Bez Hamulców: WŁ</span>
+            <span className="text-emerald-200">Autoryzacja operatora: WŁ</span>
           </div>
           <span className="text-[10px] text-slate-300">
             {lastSpacetimePingIso
@@ -577,18 +578,18 @@ export const ZenithOverviewDeck = memo(function ZenithOverviewDeck({
         </div>
         )}
 
-        {/* Aria AI Click Bus & Subagent Command Bar */}
+        {/* Linux_Jedi operator actions */}
         <div className="flex flex-col rounded-xl border border-slate-800 bg-[#101622] p-4 lg:col-span-5">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-3">
             <div>
               <div className="flex items-center gap-2">
                 <MousePointerClick className="h-4 w-4 text-cyan-400" />
                 <h2 className="font-display text-sm font-semibold text-slate-100">
-                  Subagent Aria AI · Szyna Poleceń &amp; Kliknięć
+                  Linux_Jedi · Panel operacyjny
                 </h2>
               </div>
               <div className="mt-0.5 font-mono text-[11px] text-emerald-400">
-                AI Studio Gemini + MCP (/mcp/omega_1) · {ariaSubagentReady ? 'PODŁĄCZONY' : 'TRYB MCP'}
+                Tryb 0 AI · MCP uwierzytelniony {ariaSubagentReady ? '· GOTOWY' : ''}
               </div>
             </div>
             <button
@@ -755,19 +756,17 @@ const OMEGA1_MCP_TOOLS: Array<{
   label: string;
   defaultArgs: Record<string, unknown>;
 }> = [
-  { name: 'omega1_telemetry', label: 'omega1_telemetry', defaultArgs: { persist: true } },
-  { name: 'omega1_exec', label: 'omega1_exec', defaultArgs: { command: 'status' } },
-  { name: 'omega1_fleet_sync', label: 'omega1_fleet_sync', defaultArgs: { ship_id: 'OMEGA-1' } },
-  { name: 'omega1_mission_control', label: 'omega1_mission_control', defaultArgs: {} },
-  { name: 'omega1_db_query', label: 'omega1_db_query', defaultArgs: {} },
-  { name: 'omega1_ui_action', label: 'omega1_ui_action', defaultArgs: { action_id: 'sync_all' } },
+  { name: 'linux_jedi_remote_telemetry', label: 'linux_jedi_remote_telemetry', defaultArgs: {} },
+  { name: 'linux_jedi_command', label: 'linux_jedi_command', defaultArgs: { command: 'status' } },
+  { name: 'linux_jedi_status', label: 'linux_jedi_status', defaultArgs: {} },
+  { name: 'linux_jedi_mcp_ping', label: 'linux_jedi_mcp_ping', defaultArgs: {} },
 ];
 
 export function Omega1HybridBridgeView({ state, onLogAriaClick }: Omega1HybridBridgeViewProps) {
   const [commandInput, setCommandInput] = useState('status');
   const [runningTool, setRunningTool] = useState<string | null>(null);
   const [consoleOutput, setConsoleOutput] = useState<string>(
-    'Gotowy mostek hybrydowy omega_1 (/mcp/omega_1 · JSON-RPC 2.0 · 18 narzędzi LIVE).\nWybierz jedno z 6 narzędzi MCP lub uruchom polecenie poniżej.'
+    'Linux_Jedi MCP (/mcp/linux-jedi · JSON-RPC 2.0 · 4 narzędzia).\nWybierz narzędzie statusu, telemetrii, diagnostycznej komendy lub sprawdzenia bramki.'
   );
   const [lastLatencyMs, setLastLatencyMs] = useState<number | null>(null);
 
@@ -775,7 +774,7 @@ export function Omega1HybridBridgeView({ state, onLogAriaClick }: Omega1HybridBr
     setRunningTool(toolName);
     const t0 = performance.now();
     try {
-      const res = await fetch('/mcp/omega_1', {
+      const res = await fetchWithOperatorToken('/mcp/linux-jedi', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -797,18 +796,18 @@ export function Omega1HybridBridgeView({ state, onLogAriaClick }: Omega1HybridBr
       }
       setConsoleOutput(`# MCP tools/call → ${toolName} (${elapsed.toFixed(1)} ms)\n${formatted}`);
       onLogAriaClick({
-        actor: 'Aria',
+        actor: 'Operator',
         actionLabel: `MCP ${toolName}`,
         targetUiId: `mcp-tool-${toolName}`,
         latencyMs: elapsed,
         status: res.ok ? 'OK' : 'WARN',
-        detail: '/mcp/omega_1',
+        detail: '/mcp/linux-jedi',
       });
     } catch (err) {
       const elapsed = performance.now() - t0;
       setConsoleOutput(`Błąd wywołania ${toolName}: ${err instanceof Error ? err.message : String(err)}`);
       onLogAriaClick({
-        actor: 'Aria',
+        actor: 'Operator',
         actionLabel: `MCP ${toolName}`,
         targetUiId: `mcp-tool-${toolName}`,
         latencyMs: elapsed,
@@ -828,20 +827,19 @@ export function Omega1HybridBridgeView({ state, onLogAriaClick }: Omega1HybridBr
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-[#101622] p-4">
         <div>
           <div className="font-mono text-xs text-amber-400">
-            OMEGA-1 ↔ VM LINUX_JEDI (Debian 12 Maximal · Ring-0 ROOT) · OpenSSH Ed25519 + JSON-RPC 2.0 MCP · Tryb Bez Hamulców
+            Linux_Jedi v17.0 · operator-authenticated noVNC client and MCP status
           </div>
           <h2 className="mt-0.5 font-display text-lg font-bold text-slate-100">
-            Mostek Hybrydowy omega_1 ↔ Linux_Jedi (SSH + 18 narzędzi MCP · AI Aria ROOT Tło Auto)
+            Linux_Jedi · MCP / SSH connection panel
           </h2>
           <div className="mt-1 font-mono text-xs text-slate-400">
-            Host: root@linux-jedi (10.240.0.101:22 / 34.118.64.101) · Endpoint: /mcp/omega_1 · Tarcza UE:{' '}
-            {state.omega1Sovereign?.euAntiMissileShieldActive ? 'AKTYWNA' : 'OFF'} · AI: Aria (UID=0 · UNRESTRICTED_OPERATIONS)
+            Endpoint: /mcp/linux-jedi · AI: wyłączone · dostęp terminala wymaga tokena operatora
           </div>
         </div>
         <button
           type="button"
           disabled={runningTool !== null}
-          onClick={() => callMcpTool('omega1_telemetry', { persist: true })}
+          onClick={() => callMcpTool('linux_jedi_remote_telemetry', {})}
           className="inline-flex items-center gap-2 rounded-lg bg-amber-500 px-4 py-2 text-xs font-semibold text-slate-950 transition-opacity hover:opacity-90 disabled:opacity-50"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${runningTool ? 'animate-spin' : ''}`} />
@@ -864,7 +862,7 @@ export function Omega1HybridBridgeView({ state, onLogAriaClick }: Omega1HybridBr
             </span>
           </div>
           <p className="mt-1.5 font-mono text-[11px] text-slate-300">
-            Przebudowany system działa jako <strong>Linux_Jedi</strong> (<code className="text-cyan-200">root@linux-jedi</code> · <code className="text-cyan-200">10.240.0.101</code> · 128 vCPU · 512 GB ECC RAM · 64× TPU v5p) uruchamiany przez hybrydę <strong>SSH Ed25519 + MCP (/mcp/omega_1)</strong> ze statku <strong>Omega_1</strong>. AI <strong>Aria</strong> podłączona z uprawnieniami <strong>ROOT UID=0</strong>, automatycznym działaniem w tle i <strong>Trybem Bez Hamulców</strong>.
+            Linux_Jedi działa w trybie 0 AI. Terminal i MCP wymagają autoryzacji operatora; pulpit zdalny używa krótkotrwałego biletu WebSocket.
           </p>
         </div>
 
@@ -976,7 +974,7 @@ export function Omega1HybridBridgeView({ state, onLogAriaClick }: Omega1HybridBr
             Aktywny Agent &amp; Routing AI
           </div>
           <p className="mt-1 font-mono text-xs text-slate-400">
-            AI: Aria (UID=0) · Model: {state.activeModel}
+            AI: wyłączone · lokalne operacje operatora
           </p>
         </div>
       </div>

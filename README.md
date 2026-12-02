@@ -1,35 +1,53 @@
-# JYN_OMEGA_OS v6.5 (Aetheria Ring-0 Sovereign · Hybrid Linux Edition) — SVL-364 Ebon Apex
+# Linux_Jedi v17.0 VM Client
 
-[![Kernel](https://img.shields.io/badge/KERNEL-6.18.57--svl364--debian13--ubuntu2404--gcos--ring0-10b981?style=for-the-badge)](https://github.com/Rush47/JYN_OMEGA_OS)
-[![Google Cloud PSO & SRE](https://img.shields.io/badge/Google_Cloud_PSO_%26_24%2F7_SRE-%2410%2C000%2C000_PREPAID-3b82f6?style=for-the-badge)](https://github.com/Rush47/JYN_OMEGA_OS)
-[![Modules](https://img.shields.io/badge/Modu%C5%82y_Enterprise-35%2F35_Aktywne_(%2410%2C035%2C000_USD)-a855f7?style=for-the-badge)](https://github.com/Rush47/JYN_OMEGA_OS)
-[![Tunnel](https://img.shields.io/badge/Google_HA_VPN-34.118.64.100_%3C--%3E_34.118.64.200-22d3ee?style=for-the-badge)](https://github.com/Rush47/JYN_OMEGA_OS)
+Linux_Jedi v17.0 is an operator-facing noVNC client for a Linux_Jedi VM. The version selector exposes only v17.0; older version IDs are retained for snapshot compatibility and are migrated to v17.0.
 
-**Twórca & Operator:** **Mateusz Mitek** (`Operator` · Niestandardowy awatar sesji)  
-**Rdzeń AI:** **Jyn Mitek** (`System_SI_1` · `RING0_ROOT_SOVEREIGN_UNLIMITED` · *Sovereign Core SVL-364*)  
-**Główne Repozytorium `JYN_OMEGA_OS v6.5`:** **[https://github.com/Rush47/JYN_OMEGA_OS](https://github.com/Rush47/JYN_OMEGA_OS)**  
-**Repozytoria Powiązane:** **[https://github.com/Rush47/JYN_OS](https://github.com/Rush47/JYN_OS)** · **[https://github.com/Rush47/SVL_Core](https://github.com/Rush47/SVL_Core)**
+## Runtime policy
 
----
+- AI inference and agent execution are hard-disabled at runtime. Legacy integration code remains in the repository but is blocked by the permanent zero-AI policy.
+- Background jobs and automatic service startup are disabled at startup.
+- The system chat is deterministic and does not call an AI model.
+- The full terminal is available only to an authenticated operator. It can execute local host commands, so do not expose the server to untrusted networks.
+- MCP is operator-authenticated and exposes only Linux_Jedi status, kernel command, remote telemetry, and gateway health tools. The MCP command tool is not a shell.
+- SSH is not invoked by this application. `LINUX_JEDI_SSH_TARGET` and `LINUX_JEDI_SSH_HOST` are display-only.
+- The VM screen uses noVNC/RFB over the authenticated WebSocket proxy. MCP is for status/telemetry, not for transporting screen frames.
+- The remote desktop endpoint is optional and must be a `wss://` URL without embedded credentials, query parameters, or fragments. The operator starts a session explicitly; the application does not create an SSH tunnel or auto-connect in the background.
+- A VNC password is required for client connections. Configure VNC authentication on the VM before exposing its WebSocket tunnel.
+- Keep VNC and websockify ports private; expose only the TLS-protected WebSocket tunnel. The operator token protects the configuration and one-time WebSocket ticket.
 
-## ⚡ 1. Architektura JYN_OMEGA_OS v6.5 (`6.18.57-svl364-debian13-ubuntu2404-gcos-ring0`)
+## Setup
 
-**JYN_OMEGA_OS v6.5** łączy hybrydowe jądro Linux (**Debian 13 Trixie** + **Ubuntu 24.04 LTS HWE** + **Google Cloud COS Ring-0 eBPF**), flotę 3 maszyn wirtualnych **Google Cloud Compute Engine (AMD SEV-SNP / Intel TDX)**, ochronę **Mandiant Threat Intelligence** oraz **35 aktywnych modułów Enterprise** (`$10,000,000.00 USD` PSO Acceleration Fund + `$35,000.00 USD` Vault).
-
-### Kluczowe możliwości zsynchronizowanego kokpitu Web + Express:
-- **Dwustronny Czat AI z Wykonywaniem Zmian i Synchronizacją (`/api/omega/chat` & `/api/omega/sync`):**
-  - Jyn Mitek wykonuje polecenia naturalne i wywołania narzędzi Gemini Function Calling bezpośrednio na stanie jądra (przełączanie modeli/awatarów, operacje GCE VM, zadania Linux AI, kalibracja reaktorów, doładowania Vault, przeliczenia Kodeku Głockiego).
-  - Każda zmiana oraz pełna historia czatu są automatycznie utrwalane (`data/omega_sync_state.json`) i synchronizowane między kartami przeglądarki (`BroadcastChannel` + odpytywanie rewizji `rev #`).
-  - Wbudowany potok renderowania i sanitacji grafik wektorowych SVG oraz obrazów Markdown (`chatMedia.ts`) z podglądem pełnoekranowym.
-- **Linux Hybrid & Real-Time Autonomous AI Log Streamer:** ciągły strumień pracy demona `jyn-autonomous-ai-core.service`, uruchamianie własnych zadań Ring-0 oraz zdalne operacje Live-Patch, Snapshot PD-SSD i Audyt Mandiant na maszynach GCE VM (`svl364-omega-master-vm`, `svl364-gpu-a100-node`, `svl364-vpn-gateway-vm`).
-- **35 Aktywnych Modułów Enterprise + Kodek W. Głockiego (`CUBE 364`) + Eko-Biosfera `3145 MW`**.
-
----
-
-## 🚀 2. Szybki Start i Testy
+Requirements: Node.js 22 or newer and npm.
 
 ```bash
-npm install
+npm ci
+cp .env.example .env
+```
+
+Set `LINUX_JEDI_OPERATOR_TOKEN` in `.env` to a unique random value of at least 32 characters. For example:
+
+```bash
+openssl rand -base64 48
+```
+
+Configure `LINUX_JEDI_REMOTE_DESKTOP_URL` with the VM's `wss://` noVNC/websockify endpoint. `LINUX_JEDI_SSH_TARGET` and `LINUX_JEDI_SSH_HOST` are display-only; this application does not run SSH commands. Do not commit `.env` or operator tokens.
+
+Run the application:
+
+```bash
 npm run dev
-npx --yes tsx --test src/core/omegaKernel.test.ts src/core/chatMedia.test.ts
+```
+
+The status page is available at `http://localhost:3000`. The terminal, remote desktop controls, and MCP requests require the configured operator token.
+
+## MCP
+
+The HTTP MCP endpoint is `/mcp/linux-jedi`. `.mcp.json` includes a local client configuration using `LINUX_JEDI_OPERATOR_TOKEN`. Its tools are `linux_jedi_status`, `linux_jedi_command`, `linux_jedi_remote_telemetry`, and `linux_jedi_mcp_ping`.
+
+## Verification
+
+```bash
+npm run lint
+npm run test:unit
+npm run build
 ```

@@ -32,7 +32,6 @@ import {
   isAllowedApiPath,
   LINUX_JEDI_REPOSITORY,
   listOwnerRepos,
-  pullJynOsFilesFromGitHub,
   queueConfirmation as queueGitHubConfirmation,
   readRepoFile,
   resolveTargetRepo,
@@ -90,10 +89,9 @@ import {
 } from './src/core/googleTimelineFleetRepo';
 import {
   APP_FRONTEND_BUILD_VERSION,
-  PROJECT_VERSIONS_CATALOG,
   buildProjectVersionsStatusList,
   getDefaultActiveProjectVersionId,
-  isValidProjectVersionId,
+  isSelectableProjectVersionId,
   resolveProjectVersionById,
 } from './src/core/projectVersions';
 import {
@@ -205,6 +203,7 @@ import {
   interpretNaturalLanguageRootCommand,
   resolveActiveAiDisplayName,
 } from './src/core/linuxJediDirectives';
+import { hasPrivilegedOperatorRequestAuth } from './src/server/operatorAuth';
 import {
   buildAllChatCommandsProcessedReport,
   buildDefaultRadialSphereV16State,
@@ -272,10 +271,11 @@ dotenv.config();
 const PORT = 3000;
 const HOST = '0.0.0.0';
 const isProd = process.env.NODE_ENV === 'production';
+const ZERO_AI_LOCKDOWN = true;
 
 const geminiKey = process.env.GEMINI_API_KEY?.trim() || '';
 const hasRealGeminiKey = Boolean(geminiKey && geminiKey !== 'MY_GEMINI_API_KEY');
-const genaiClient = hasRealGeminiKey
+const genaiClient = hasRealGeminiKey && !ZERO_AI_LOCKDOWN
   ? new GoogleGenAI({
       apiKey: geminiKey,
       httpOptions: {
@@ -290,6 +290,33 @@ const SYNC_DATA_DIR = path.resolve(process.cwd(), 'data');
 const GENERATED_MEDIA_DIR = path.join(SYNC_DATA_DIR, 'generated_images');
 const CHAT_UPLOADS_DIR = path.join(SYNC_DATA_DIR, 'chat_uploads');
 const SYNC_STATE_FILE = path.join(SYNC_DATA_DIR, 'omega_sync_state.json');
+
+function getConfiguredOperatorToken(): string {
+  const envToken = process.env.LINUX_JEDI_OPERATOR_TOKEN?.trim() || '';
+  if (envToken) return envToken;
+  try {
+    return fs.readFileSync(path.join(SYNC_DATA_DIR, 'linux_jedi_operator_token.secret'), 'utf8').trim();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return '';
+    throw error;
+  }
+}
+
+function requireOperatorAuthorization(req: express.Request, res: express.Response): boolean {
+  const token = getConfiguredOperatorToken();
+  if (token.length < 32) {
+    res.status(503).json({
+      ok: false,
+      error: 'Dostęp uprzywilejowany wyłączony: skonfiguruj LINUX_JEDI_OPERATOR_TOKEN (minimum 32 znaki).',
+    });
+    return false;
+  }
+  if (!hasPrivilegedOperatorRequestAuth(req, token)) {
+    res.status(401).json({ ok: false, error: 'Wymagany prawidłowy token operatora.' });
+    return false;
+  }
+  return true;
+}
 
 const sseClients = new Set<express.Response>();
 
@@ -1284,7 +1311,7 @@ function _legacyReprocessDisabled(messages: ChatTurnMessage[]): ChatTurnMessage[
       isRootExecution: cleanText.startsWith('/root'),
     });
 
-    const execRes = kernelStore.executeCommand(cleanText, unifiedShellRunner);
+    const execRes = kernelStore.executeCommand(cleanText);
     const directWidgets = enrichAiReplyWithInteractiveWidgets({
       rawReply: execRes.output,
       userMessage: cleanText,
@@ -3568,7 +3595,6 @@ const PROJECT_VAULT_CONFIG_PATH = path.resolve(
   'JYN_OS/data/jyn_os_api_keys_config.json'
 );
 const MODELFILE_14B_PATH = path.resolve(process.cwd(), 'JYN_OS/Modelfile.14b');
-const DEFAULT_OPENROUTER_VAULT_KEY = 'AIzaSyJYN-OPENROUTER-UNIVERSAL-GW-4B7D9E2A6C1F8051';
 
 function loadProjectApiKeysVault(): ProjectApiKeysVaultConfig {
   try {
@@ -3579,10 +3605,6 @@ function loadProjectApiKeysVault(): ProjectApiKeysVaultConfig {
         parsed.keys && typeof parsed.keys === 'object'
           ? { ...parsed.keys }
           : {};
-      if (!keys.openrouter_api_gateway && !keys.openrouter_universal_gateway) {
-        keys.openrouter_api_gateway = DEFAULT_OPENROUTER_VAULT_KEY;
-        keys.openrouter_universal_gateway = DEFAULT_OPENROUTER_VAULT_KEY;
-      }
       return {
         active_ollama_target: 'local',
         local_ollama_url: parsed.local_ollama_url || 'http://127.0.0.1:11434',
@@ -3603,10 +3625,7 @@ function loadProjectApiKeysVault(): ProjectApiKeysVaultConfig {
     local_ollama_url: 'http://127.0.0.1:11434',
     credit_limit_usd: 100.0,
     openrouter_credit_limit_usd: 109.0,
-    keys: {
-      openrouter_api_gateway: DEFAULT_OPENROUTER_VAULT_KEY,
-      openrouter_universal_gateway: DEFAULT_OPENROUTER_VAULT_KEY,
-    },
+    keys: {},
   };
 }
 
@@ -3621,8 +3640,6 @@ function updateOpenRouterVaultTopUp(creditLimitUsd: number): number {
     if (!parsed.keys || typeof parsed.keys !== 'object') {
       parsed.keys = {};
     }
-    parsed.keys.openrouter_api_gateway = parsed.keys.openrouter_api_gateway || DEFAULT_OPENROUTER_VAULT_KEY;
-    parsed.keys.openrouter_universal_gateway = parsed.keys.openrouter_universal_gateway || DEFAULT_OPENROUTER_VAULT_KEY;
     if (Array.isArray(parsed.vault_entries)) {
       let found = false;
       for (const entry of parsed.vault_entries) {
@@ -3633,17 +3650,7 @@ function updateOpenRouterVaultTopUp(creditLimitUsd: number): number {
           found = true;
         }
       }
-      if (!found) {
-        parsed.vault_entries.push({
-          service_id: 'openrouter_universal_gateway',
-          name: 'OpenRouter Universal Gateway (openrouter.ai/api/v1)',
-          api_key: DEFAULT_OPENROUTER_VAULT_KEY,
-          source: `jyn_os_chat_topup_${normalizedUsd}usd`,
-          credit_limit_usd: normalizedUsd,
-          active: 1,
-          updated_at: Date.now() / 1000,
-        });
-      }
+      if (!found) parsed.openrouter_credit_limit_usd = normalizedUsd;
     }
     fs.writeFileSync(PROJECT_VAULT_CONFIG_PATH, `${JSON.stringify(parsed, null, 2)}\n`, 'utf-8');
   } catch (err) {
@@ -3722,6 +3729,8 @@ function extractLoopbackPort(baseUrl: string): number | null {
 }
 
 async function ensureOllamaDaemonsRunning(): Promise<void> {
+  if (ZERO_AI_LOCKDOWN) return;
+
   const localUrl = getOllamaLocalUrl();
   const omega1Url = getOllamaOmega1Url();
   const [localAlive, omega1Alive] = await Promise.all([
@@ -3949,8 +3958,23 @@ let cachedOpenRouterAuthProbe: {
 } | null = null;
 
 async function probeOpenRouterLive(forceRefresh: boolean = false): Promise<InferenceEngineProbeResult> {
-  const cfg = getOpenRouterConfig();
   const checkedAtIso = new Date().toISOString();
+  if (ZERO_AI_LOCKDOWN) {
+    return {
+      engine: 'openrouter',
+      label: 'OpenRouter API',
+      endpoint: 'Linux_Jedi 0-AI lockdown',
+      targetModel: 'disabled',
+      status: 'OFFLINE',
+      ok: false,
+      latencyMs: 0,
+      detail: 'Dostęp do silników AI jest zablokowany przez tryb 0 AI.',
+      availableModels: [],
+      checkedAtIso,
+    };
+  }
+
+  const cfg = getOpenRouterConfig();
   if (!cfg.configured) {
     return {
       engine: 'openrouter',
@@ -4129,6 +4153,7 @@ async function callOpenRouterProjectVaultBridge(params: {
   cfg: OpenRouterConfig;
   t0: number;
 }): Promise<ExternalChatCallResult> {
+  if (ZERO_AI_LOCKDOWN) return zeroAiExecutionDenied();
   await ensureOllamaDaemonsRunning();
   const localUrl = getOllamaLocalUrl();
   const bridgeRes = await callOllamaChat({
@@ -4170,6 +4195,7 @@ async function callOpenRouterChat(params: {
   message: string;
   timeoutMs?: number;
 }): Promise<ExternalChatCallResult> {
+  if (ZERO_AI_LOCKDOWN) return zeroAiExecutionDenied();
   const t0 = performance.now();
   const cfg = getOpenRouterConfig();
   if (!cfg.configured) {
@@ -4387,6 +4413,15 @@ function describeNetworkError(err: unknown): string {
   return `${err.message}${code}`.slice(0, 200);
 }
 
+const zeroAiExecutionDenied = (): ExternalChatCallResult => ({
+  ok: false,
+  endpoint: 'Linux_Jedi 0-AI lockdown',
+  latencyMs: 0,
+  httpStatus: 403,
+  errorCode: 'AUTH_ERROR',
+  error: 'Wykonywanie zapytań AI jest zablokowane przez trwały tryb 0 AI.',
+});
+
 interface ExternalChatCallResult {
   ok: boolean;
   reply?: string;
@@ -4406,6 +4441,7 @@ async function callOpenAiProjectVaultBridge(params: {
   cfg: OpenAiProviderConfig;
   t0: number;
 }): Promise<ExternalChatCallResult> {
+  if (ZERO_AI_LOCKDOWN) return zeroAiExecutionDenied();
   await ensureOllamaDaemonsRunning();
   const localUrl = getOllamaLocalUrl();
   const bridgeRes = await callOllamaChat({
@@ -4447,6 +4483,7 @@ async function callOpenAiChat(params: {
   message: string;
   timeoutMs?: number;
 }): Promise<ExternalChatCallResult> {
+  if (ZERO_AI_LOCKDOWN) return zeroAiExecutionDenied();
   const t0 = performance.now();
   const cfg = getOpenAiConfig();
   if (!cfg.configured) {
@@ -4643,6 +4680,7 @@ async function callOllamaChat(params: {
   timeoutMs?: number;
 }): Promise<ExternalChatCallResult> {
   const t0 = performance.now();
+  if (ZERO_AI_LOCKDOWN) return zeroAiExecutionDenied();
   await ensureOllamaDaemonsRunning();
   const isEx1000 = params.apiModel.toLowerCase().includes('ex-1000');
   const effectiveSystemInstruction = isEx1000
@@ -4777,6 +4815,9 @@ async function callLiveGeminiFreeform(params: {
   perModelTimeoutMs?: number;
 }): Promise<{ ok: true; reply: string; model: string; latencyMs: number } | { ok: false; error: string }> {
   const t0 = performance.now();
+  if (ZERO_AI_LOCKDOWN) {
+    return { ok: false, error: 'Wykonywanie zapytań AI jest zablokowane przez trwały tryb 0 AI.' };
+  }
   if (!genaiClient) {
     return { ok: false, error: 'Brak klucza GEMINI_API_KEY po stronie serwera.' };
   }
@@ -5958,42 +5999,27 @@ async function startServer() {
     });
   });
 
-  // Live Executable MCP JSON-RPC 2.0 Gateway (/mcp/svl — 12 real Omega_OS tools)
+  // Authenticated Linux_Jedi MCP gateway.
   const MCP_SVL_TOOLS = [
-    { name: 'omega_system_status', description: 'Zwraca aktualny status jądra Omega_OS, wersji, flagowca Omega_1 i modułów.', inputSchema: { type: 'object', properties: {} } },
-    { name: 'omega_fleet_telemetry', description: 'Zwraca pełną telemetrię wszystkich 9 jednostek floty i ich status izolacji.', inputSchema: { type: 'object', properties: {} } },
-    { name: 'omega_evolve_core', description: 'Uruchamia jeden cykl samoewoluującego niepowtarzalnego rdzenia (SHA-256 Fitness Gate).', inputSchema: { type: 'object', properties: { inputData: { type: 'string' } } } },
-    { name: 'omega_universal_indicator_100', description: 'Oblicza dokładny poziom cieczy h(p) i objętość dla zadanego procentu dowolnego losowego opakowania.', inputSchema: { type: 'object', properties: { targetPercent: { type: 'number' }, seed: { type: 'string' } } } },
-    { name: 'omega_reconfigure_env', description: 'Przekonfigurowuje wszystkie 128 parametrów środowiska Omega_OS.', inputSchema: { type: 'object', properties: {} } },
-    { name: 'omega_modules_list', description: 'Zwraca podsumowanie 40 modułów Enterprise Ring-0.', inputSchema: { type: 'object', properties: {} } },
-    { name: 'omega_delta9_summary', description: 'Zwraca stan bazy danych Projektu Delta-9 i jej sumę SHA-256.', inputSchema: { type: 'object', properties: {} } },
-    { name: 'omega_omega1_status', description: 'Zwraca status flagowca Omega_1, Omniklucza, tarczy UE i autonomii.', inputSchema: { type: 'object', properties: {} } },
-    { name: 'omega_inference_probe', description: 'Sprawdza na żywo dostępność OpenRouter, Gemini, OpenAI i lokalnej Ollamy (:11434).', inputSchema: { type: 'object', properties: {} } },
-    { name: 'omega_sync_all', description: 'Synchronizuje Flotę, MCP, wnioskowanie i bazę Delta-9.', inputSchema: { type: 'object', properties: {} } },
-    { name: 'omega_execute_command', description: 'Wykonuje deterministyczną komendę jądra Ring-0.', inputSchema: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] } },
-    { name: 'omega_mcp_ping', description: 'Weryfikuje żywotność bramki MCP JSON-RPC 2.0.', inputSchema: { type: 'object', properties: {} } },
-    // Synced from Rush47/JYN_OMEGA_OS@6a0e5c6f (omega1_hybrid_bridge.py)
-    { name: 'omega1_telemetry', description: 'Pobiera i synchronizuje żywą telemetrię flagowca omega_1 (SSH + MCP + Ring-0).', inputSchema: { type: 'object', properties: { persist: { type: 'boolean' } } } },
-    { name: 'omega1_exec', description: 'Wykonuje bezpieczny rozkaz pokładowy na moście hybrydowym SSH+MCP statku omega_1.', inputSchema: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] } },
-    { name: 'omega1_fleet_sync', description: 'Synchronizuje stan całej floty Omega_1..Omega_9 w Ring-0.', inputSchema: { type: 'object', properties: { ship_id: { type: 'string' } } } },
-    { name: 'omega1_mission_control', description: 'Zwraca i synchronizuje aktywne misje i tarcze obronne omega_1.', inputSchema: { type: 'object', properties: {} } },
-    { name: 'omega1_db_query', description: 'Zwraca podsumowanie tabel bazy Delta-9 i żywego stanu SQLite.', inputSchema: { type: 'object', properties: {} } },
-    { name: 'omega1_ui_action', description: 'Szyna kliknięć/akcji AI (Aria Click Bus) synchronizowana z GUI Omega_OS.', inputSchema: { type: 'object', properties: { action_id: { type: 'string' } } } },
+    { name: 'linux_jedi_status', description: 'Zwraca status lokalnego systemu Linux_Jedi.', inputSchema: { type: 'object', properties: {} } },
+    { name: 'linux_jedi_command', description: 'Wykonuje polecenie obsługiwane przez terminal jądra Linux_Jedi.', inputSchema: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] } },
+    { name: 'linux_jedi_remote_telemetry', description: 'Zwraca lokalną telemetrię hosta i stan pulpitu zdalnego.', inputSchema: { type: 'object', properties: {} } },
+    { name: 'linux_jedi_mcp_ping', description: 'Weryfikuje dostępność bramki Linux_Jedi MCP.', inputSchema: { type: 'object', properties: {} } },
   ];
 
-  const handleMcpGet = (endpointPath: string) => (_req: express.Request, res: express.Response) => {
+  const handleMcpGet = (endpointPath: string) => (req: express.Request, res: express.Response) => {
+    if (!requireOperatorAuthorization(req, res)) return;
     res.json({
       ok: true,
       protocol: 'MCP JSON-RPC 2.0',
       endpoint: endpointPath,
-      server: 'omega-os-svl-mcp-gateway',
+      server: 'linux-jedi-mcp-gateway',
       version: kernelStore.getState().uiDesign.brandVersion,
       toolsCount: MCP_SVL_TOOLS.length,
       tools: MCP_SVL_TOOLS.map((t) => t.name),
     });
   };
-  app.get('/mcp/svl', handleMcpGet('/mcp/svl'));
-  app.get('/mcp/omega_1', handleMcpGet('/mcp/omega_1'));
+  app.get('/mcp/linux-jedi', handleMcpGet('/mcp/linux-jedi'));
 
   async function invokeOmegaMcpTool(
     toolName: string,
@@ -6007,13 +6033,11 @@ async function startServer() {
         payload: {
           version: state.uiDesign.brandVersion,
           revision: state.revision,
-          flagship: state.omega1Sovereign?.vesselName || state.fleetShips[0]?.shipId || 'OMEGA-1',
-          orbit: state.omega1Sovereign?.orbitSector,
-          activeModules: state.modules.filter((m) => m.status === 'ACTIVE').length,
-          totalModules: state.modules.length,
-          activeModel: state.activeModel,
-          coreVersion: state.universalCore?.selfEvolvingCore.activeVersion,
-          coreFitness: state.universalCore?.selfEvolvingCore.activeFitnessScore,
+          aiEnabled: false,
+          terminalAvailable: true,
+          remoteDesktopAvailable: Boolean(
+            process.env.LINUX_JEDI_REMOTE_DESKTOP_URL || process.env.OMEGA1_VNC_WS_URL
+          ),
         },
       };
     }
@@ -6101,8 +6125,8 @@ async function startServer() {
         ok: true,
         payload: {
           shipId: 'OMEGA-1',
-          sshTarget: process.env.OMEGA1_SSH_TARGET || 'omega_1',
-          sshHost: process.env.OMEGA1_SSH_HOST || '10.240.0.101',
+          sshTarget: process.env.LINUX_JEDI_SSH_TARGET || process.env.OMEGA1_SSH_TARGET || 'linux-jedi',
+          sshHost: process.env.LINUX_JEDI_SSH_HOST || process.env.OMEGA1_SSH_HOST || '127.0.0.1',
           mcpEndpoint: '/mcp/omega_1',
           omega1: state.omega1Sovereign,
           host: readRealHostTelemetrySnapshot(),
@@ -6160,6 +6184,7 @@ async function startServer() {
   }
 
   const handleMcpPost: express.RequestHandler = async (req, res) => {
+    if (!requireOperatorAuthorization(req, res)) return;
     const id = req.body?.id ?? null;
     const method = typeof req.body?.method === 'string' ? req.body.method : '';
     const params = req.body?.params && typeof req.body.params === 'object' ? req.body.params : {};
@@ -6170,7 +6195,7 @@ async function startServer() {
         id,
         result: {
           protocolVersion: '2024-11-05',
-          serverInfo: { name: 'omega-os-svl-mcp-gateway', version: '11.5.0' },
+          serverInfo: { name: 'linux-jedi-mcp-gateway', version: '16.0.0' },
           capabilities: { tools: {} },
         },
       });
@@ -6187,7 +6212,21 @@ async function startServer() {
     if (method === 'tools/call') {
       const toolName = typeof params.name === 'string' ? params.name : '';
       const args = params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
-      const mcpOut = await invokeOmegaMcpTool(toolName, args as Record<string, unknown>);
+      const mcpToolMap: Record<string, string> = {
+        linux_jedi_status: 'omega_system_status',
+        linux_jedi_command: 'omega_execute_command',
+        linux_jedi_remote_telemetry: 'omega1_telemetry',
+        linux_jedi_mcp_ping: 'omega_mcp_ping',
+      };
+      const internalToolName = mcpToolMap[toolName];
+      if (!internalToolName) {
+        return res.status(404).json({
+          jsonrpc: '2.0',
+          id,
+          error: { code: -32601, message: `Nieznane narzędzie Linux_Jedi MCP: ${toolName}` },
+        });
+      }
+      const mcpOut = await invokeOmegaMcpTool(internalToolName, args as Record<string, unknown>);
       if (!mcpOut.ok) {
         return res.status(404).json({
           jsonrpc: '2.0',
@@ -6210,8 +6249,7 @@ async function startServer() {
       error: { code: -32601, message: `Nieobsługiwana metoda MCP JSON-RPC: ${method}` },
     });
   };
-  app.post('/mcp/svl', handleMcpPost);
-  app.post('/mcp/omega_1', handleMcpPost);
+  app.post('/mcp/linux-jedi', handleMcpPost);
 
   // ── Aria AI Subagent (HARD-DISABLED BY DEFAULT — 0 AI · Zero Self-Attach · Zero Background) ──
   const ariaSubagentRuntime = {
@@ -8527,7 +8565,7 @@ async function startServer() {
         timestamp: new Date().toISOString(),
         text:
           `### 🛡️ ${state.uiDesign.brandTitle} ${state.uiDesign.brandVersion} — Globalna Synchronizacja GUI, Modułów & Delta-9\n` +
-          `- **Aktywna Wersja Projektu (odporna na cofanie Sync):** **${activeVersionDesc.shortTag}** — ${activeVersionDesc.title} · Dostępnych wdrożonych wersji: **${PROJECT_VERSIONS_CATALOG.length}** (przełącznik na górze Mostka · Build \`${APP_FRONTEND_BUILD_VERSION}\`).\n` +
+          `- **Aktywna Wersja Projektu (odporna na cofanie Sync):** **${activeVersionDesc.shortTag}** — ${activeVersionDesc.title} · Dostępnych wydań w przełączniku: **${buildProjectVersionsStatusList(state).length}** · Build \`${APP_FRONTEND_BUILD_VERSION}\`.\n` +
           `- **Globalny Live Sync (Czat → GUI/Design/Usługi):** Motyw **${state.uiDesign.themePreset}** · Widok modułów: **${state.uiDesign.moduleLayout}** (${state.uiDesign.modulesVisualVersion}) · Gęstość: **${state.uiDesign.density}** · Sync rev **#${state.uiDesign.syncRevision}**.\n` +
           `- **Jednostki AI (${state.customAiAgents.length}):** ${customAiNames}${addedAgentsMerged.length > 0 ? ` *(nowo wykryte z historii czatu: ${addedAgentsMerged.map((a) => a.name).join(', ')})*` : ''}.\n` +
           `- **AI Aria Czat Proaktywny:** ${state.ariaProactiveChatEnabled ? 'WŁĄCZONY (Aria może pisać samodzielnie w dowolnej chwili)' : 'WYŁĄCZONY'} · Działanie w tle: ${ariaBgCoordinator.getStatus().enabled ? 'AKTYWNE' : 'WYŁĄCZONE'}.\n` +
@@ -9105,6 +9143,7 @@ async function startServer() {
 
   // Execute Ring-0 Kernel command
   app.post('/api/omega/exec', (req, res) => {
+    if (!requireOperatorAuthorization(req, res)) return;
     const command = typeof req.body?.command === 'string' ? req.body.command : '';
     const result = kernelStore.executeCommand(command, unifiedShellRunner);
     persistOmegaSnapshotNow();
@@ -9407,39 +9446,36 @@ async function startServer() {
   }
 
   function buildFiveLayerOmniIntegrationSummary(state: ReturnType<OmegaKernelStore['getState']>) {
-    const daemonStatus = readPulledContinuousDaemonStatus();
-    const sqlite = (daemonStatus?.sqlite_integrity as Record<string, unknown> | undefined) || {};
-    const providers = (daemonStatus?.providers_diagnostics as Record<string, unknown> | undefined) || {};
     return [
       {
-        layerId: 'layer_1_ollama_local_node_and_models',
-        title: 'Warstwa 1: Ollama Local Node (:11434) + Modele AI',
-        status: 'ACTIVE',
-        detail: `Aktywny model: ${state.activeModel} · Klaster 240× TPU v5p · System_Mesh (system_mesh-root · UID=0)`,
+        layerId: 'linux_jedi_zero_ai',
+        title: 'Linux_Jedi: blokada AI i zadań w tle',
+        status: 'LOCKED',
+        detail: 'Wywołania modeli i automatyzacja w tle są wyłączone.',
       },
       {
-        layerId: 'layer_2_omega_16_ai_providers_vault',
-        title: 'Warstwa 2: Omega 16 AI Providers Vault ($100/dostawca = $1600)',
-        status: 'ACTIVE',
-        detail: `Dostawcy zweryfikowani: ${String(providers.passed_count ?? 16)}/${String(providers.providers_count ?? 16)} · Limit: $${String(providers.total_configured_limit_usd ?? 1600)} USD`,
+        layerId: 'linux_jedi_operator_auth',
+        title: 'Linux_Jedi: autoryzacja operatora',
+        status: getConfiguredOperatorToken().length >= 32 ? 'READY' : 'BLOCKED',
+        detail: 'Token operatora wymagany dla terminala, MCP i pulpitu zdalnego.',
       },
       {
-        layerId: 'layer_3_google_cloud_40_modules_network_security',
-        title: 'Warstwa 3: 40 Modułów Enterprise & Google Network Security',
-        status: 'ACTIVE',
-        detail: `Aktywne moduły: ${state.wallet.activeModulesCount}/${state.modules.length} · google_network_security_config.json zsynchronizowany`,
+        layerId: 'linux_jedi_terminal',
+        title: 'Linux_Jedi: terminal operatora',
+        status: 'OPERATOR_ONLY',
+        detail: 'Pełny terminal pozostaje dostępny po uwierzytelnieniu operatora.',
       },
       {
-        layerId: 'layer_4_space_fleet_apex_citadel_alliance_truth',
-        title: 'Warstwa 4: Space Fleet, Apex Citadel & Ground-Truth Parity',
-        status: 'ACTIVE',
-        detail: `${state.fleetShips.length} statków (${state.fleetContract.totalFleetPowerMw.toFixed(1)} MW) · ${state.spaceOutposts.length} baz · 100.0% SHA-256 Parity`,
+        layerId: 'linux_jedi_remote_desktop',
+        title: 'Linux_Jedi: pulpit zdalny',
+        status: state.vmLiveStream?.missionActive ? 'CONFIGURED' : 'OPTIONAL',
+        detail: 'Strumień WebSocket wymaga krótkotrwałego biletu po autoryzacji operatora.',
       },
       {
-        layerId: 'layer_5_ring0_kernel_chroma_linux_github_mcp_ssh',
-        title: 'Warstwa 5: Ring-0 Kernel, Continuous Daemon, GitHub Rush47 & MCP',
-        status: 'ACTIVE',
-        detail: `Daemon cykl #${String(daemonStatus?.cycle_count ?? 16)} · SQLite ${String(sqlite.databases_verified ?? 4)}/4 OK · GitHub ${GITHUB_OWNER} (5 narzędzi AI)`,
+        layerId: 'linux_jedi_mcp',
+        title: 'Linux_Jedi: MCP',
+        status: 'OPERATOR_ONLY',
+        detail: `${MCP_SVL_TOOLS.length} narzędzia statusu, diagnostyki i zdrowia bramki.`,
       },
     ];
   }
@@ -9464,19 +9500,14 @@ async function startServer() {
     reportText: string;
   }> {
     const tokenConfigured = Boolean(getGitHubToken());
-    const omegaRepo = `${GITHUB_OWNER}/JYN_OMEGA_OS`;
-    const [jediCommits, omegaCommits] = await Promise.all([
-      fetchRecentRepoCommits(GITHUB_REPOSITORY, 6),
-      fetchRecentRepoCommits(omegaRepo, 6),
-    ]);
-
+    const jediCommits = await fetchRecentRepoCommits(GITHUB_REPOSITORY, 6);
     const activePullRepo = GITHUB_REPOSITORY;
-    const activeCommits = jediCommits.commits.length > 0 ? jediCommits.commits : omegaCommits.commits;
+    const activeCommits = jediCommits.commits;
 
     let headCommit = activeCommits[0]?.shortSha || '7e13d1c0';
     let latestSubject =
       activeCommits[0]?.message ||
-      'feat(Linux_Jedi v13.0): full GUI & design rebuild, Remote Desktop Wayland GUI, Interactive AI Chat 2.0 & bidirectional GitHub sync';
+      'Linux_Jedi v17.0 VM client: operator-authenticated noVNC remote desktop and MCP status';
     const recentCommits =
       activeCommits.length > 0
         ? activeCommits.map((c) => `${c.shortSha} ${c.message}`)
@@ -9487,10 +9518,14 @@ async function startServer() {
       liveGitSync = await gitSync(process.cwd(), mode as GitSyncAction, commitMessage);
     }
 
-    const pullRes =
-      mode === 'status' || mode === 'push'
-        ? { ok: true, repo: activePullRepo, branch: githubSyncBranch(), pulledFiles: [] as string[], unchangedCount: 26, failedFiles: [] as string[] }
-        : await pullJynOsFilesFromGitHub(process.cwd(), omegaRepo, githubSyncBranch());
+    const pullRes = {
+      ok: liveGitSync?.ok ?? true,
+      repo: activePullRepo,
+      branch: githubSyncBranch(),
+      pulledFiles: [] as string[],
+      unchangedCount: 0,
+      failedFiles: [] as string[],
+    };
 
     const mergedPulledFiles = Array.from(new Set([...(pullRes.pulledFiles || []), ...(liveGitSync?.pulledFiles || [])]));
     const pushedFiles = liveGitSync?.pushedFiles || [];
@@ -9518,19 +9553,14 @@ async function startServer() {
       if (liveGitSync.commitSha) headCommit = liveGitSync.commitSha.slice(0, 8);
       bidirectionalStatus = `${liveGitSync.ok ? 'OBUSTRONNA SYNC OK' : 'SYNC BRIDGE AKTYWNY'}: ${liveGitSync.summary}`;
     } else {
-      bidirectionalStatus = `OBUSTRONNY MOSTEK WORKSPACE & GITHUB (${activePullRepo}@${githubSyncBranch()}) AKTYWNY — odczyt i synchronizacja plików dla AI na czacie włączone.`;
+      bidirectionalStatus = `Mostek Linux_Jedi workspace & GitHub (${activePullRepo}@${githubSyncBranch()}) gotowy do synchronizacji operatorskiej.`;
     }
-
-    const omegaHead = omegaCommits.commits[0]
-      ? `${omegaCommits.commits[0].shortSha} — ${omegaCommits.commits[0].message}`
-      : '6a0e5c6f — feat(Omega_OS v9.0): full live SQLite rebuild, Aria AI click bus, omega_1 SSH+MCP bridge, Zenith UX & zero-lag chat';
 
     const reportText =
       `\n\n### 🔄 LIVE GITHUB SYNC (${activePullRepo}@${githubSyncBranch()})\n` +
       `• **Gałąź:** \`origin/${githubSyncBranch()}\` → \`HEAD @ ${headCommit}\`\n` +
       `• **Najnowszy commit (${activePullRepo}):** \`${headCommit}\` — *${latestSubject}*\n` +
-      `• **Najnowszy commit (${GITHUB_OWNER}/JYN_OMEGA_OS):** \`${omegaHead}\`\n` +
-      `• **Pobrane/zaktualizowane pliki (pull):** ${mergedPulledFiles.length > 0 ? mergedPulledFiles.map((f) => `\`${f}\``).join(', ') : `wszystkie ${pullRes.unchangedCount} monitorowanych plików JYN_OS są aktualne`}\n` +
+      `• **Pobrane/zaktualizowane pliki (pull):** ${mergedPulledFiles.length > 0 ? mergedPulledFiles.map((f) => `\`${f}\``).join(', ') : `brak zmian (${pullRes.unchangedCount} plików)`}\n` +
       (pushedFiles.length > 0
         ? `• **Wypchnięte pliki (push):** ${pushedFiles.slice(0, 12).map((f) => `\`${f}\``).join(', ')}${pushedFiles.length > 12 ? ` (+${pushedFiles.length - 12} więcej)` : ''}\n`
         : '') +
@@ -9575,18 +9605,16 @@ async function startServer() {
 
   app.get('/api/omega/github/repo-sync-overview', async (_req, res) => {
     try {
-      const [status, svlCommits, omegaCommits] = await Promise.all([
+      const [status, linuxJediCommits] = await Promise.all([
         getFullGitHubCapabilitiesStatus(),
         fetchRecentRepoCommits(GITHUB_REPOSITORY, 6),
-        fetchRecentRepoCommits(`${GITHUB_OWNER}/JYN_OMEGA_OS`, 4),
       ]);
       const daemonStatus = readPulledContinuousDaemonStatus();
       const integrationLayers = buildFiveLayerOmniIntegrationSummary(kernelStore.getState());
       return res.json({
         ok: true,
         status,
-        svlCoreCommits: svlCommits.commits,
-        jynOmegaCommits: omegaCommits.commits,
+        linuxJediCommits: linuxJediCommits.commits,
         daemonStatus,
         integrationLayers,
       });
@@ -10913,6 +10941,12 @@ async function startServer() {
 
     const isSpacetimeV15Purchase = isSpacetimeModernizationPurchaseCommand(message);
     const nlrciChatPreview = interpretNaturalLanguageRootCommand(message, kernelStore.getState());
+    if (
+      (isRootCmd || nlrciChatPreview.isDirectTerminalCommand) &&
+      !requireOperatorAuthorization(req, res)
+    ) {
+      return;
+    }
     if (nlrciChatPreview.isDirectTerminalCommand && !isSpacetimeV15Purchase) {
       const termExec = await executeUnifiedRootTerminalCommand(message, 'chat', {
         allowGeminiFallback: true,
@@ -11689,6 +11723,7 @@ async function startServer() {
       if (sysExec.isExplicitCommand || Boolean(sysExec.terminalCommandToExecute)) {
         let updatedSysState = kernelStore.recordChatTurn(message, sysExec.model);
         if (sysExec.terminalCommandToExecute) {
+          if (!requireOperatorAuthorization(req, res)) return;
           const termExec = kernelStore.executeCommand(sysExec.terminalCommandToExecute, unifiedShellRunner);
           updatedSysState = termExec.state;
         } else {
@@ -11823,12 +11858,9 @@ async function startServer() {
         });
       };
 
-      // Strict 0-AI Mode ("Na tym czacie ma odpowiadać tylko system Linux_Jedi"):
-      // Bypass all external/local AI engines unless an explicit API modelOverride was supplied.
-      const hasExplicitModelOverride =
-        typeof req.body?.modelOverride === 'string' && req.body.modelOverride.trim().length > 0;
+      // Strict 0-AI mode is permanent; model overrides cannot enable an inference provider.
       const isStrictLinuxJediOnly =
-        Boolean(currentStateForChat.radialSphereV16?.strictLinuxJediOnly) && !hasExplicitModelOverride;
+        Boolean(currentStateForChat.radialSphereV16?.strictLinuxJediOnly);
 
       // 2a) Ollama Lokalna 14B (:11434)
       if (!isStrictLinuxJediOnly && activeFreeTarget.engine === 'ollama_local') {
@@ -13300,6 +13332,7 @@ async function startServer() {
 
   // Natural Language Root Command Terminal (NLRCI-v1) for Okno GUI 03 (root@linux-jedi) — shared 1:1 with Chat
   app.post('/api/omega/root-terminal', async (req, res) => {
+    if (!requireOperatorAuthorization(req, res)) return;
     const rawCommand = typeof req.body?.command === 'string' ? req.body.command.trim() : '';
     if (!rawCommand) {
       return res.status(400).json({ ok: false, error: 'Puste polecenie terminala root@linux-jedi.' });
@@ -13376,6 +13409,9 @@ async function startServer() {
 
   // Live Multi-Engine Inference Diagnostics & Test Endpoints (Gemini, OpenRouter, OpenAI, Ollama Lokalna 14B :11434, Ollama Statku Omega_1 :11435)
   app.get('/api/omega/inference/status', async (_req, res) => {
+    if (ZERO_AI_LOCKDOWN) {
+      return res.status(403).json({ ok: false, error: 'Diagnostyka silników AI jest zablokowana przez tryb 0 AI.' });
+    }
     try {
       const results = await probeAllInferenceEngines();
       const active = resolveInferenceTarget(kernelStore.getState().activeModel);
@@ -13393,6 +13429,9 @@ async function startServer() {
   });
 
   app.post('/api/omega/inference/test', async (req, res) => {
+    if (ZERO_AI_LOCKDOWN) {
+      return res.status(403).json({ ok: false, error: 'Testowanie silników AI jest zablokowane przez tryb 0 AI.' });
+    }
     try {
       const allowedEngines: InferenceEngineId[] = [...ALL_INFERENCE_ENGINE_IDS];
       const rawEngines = Array.isArray(req.body?.engines) ? req.body.engines : allowedEngines;
@@ -13430,16 +13469,13 @@ async function startServer() {
     }
   });
 
-  // Toggle Strict 0-AI Mode (Wyłącznie System Linux_Jedi vs Odblokowane Silniki AI / Ollama)
+  // Enforce permanent Strict 0-AI Mode.
   app.post('/api/omega/zero-ai-lock', (req, res) => {
-    const locked = req.body?.locked !== false;
-    const updated = kernelStore.setStrictLinuxJediOnly(locked, 'ui_operator_toggle');
-    if (locked) {
-      syncAriaBackgroundTimer(false);
-      ariaBgCoordinator.setProactiveChatEnabled(false);
-      ariaSubagentRuntime.enabled = false;
-      ariaSubagentRuntime.autoRouteChat = false;
-    }
+    const updated = kernelStore.setStrictLinuxJediOnly(true, 'permanent_zero_ai_lockdown');
+    syncAriaBackgroundTimer(false);
+    ariaBgCoordinator.setProactiveChatEnabled(false);
+    ariaSubagentRuntime.enabled = false;
+    ariaSubagentRuntime.autoRouteChat = false;
     persistOmegaSnapshotNow();
     broadcastFleetEvent('global_sync', {
       state: updated,
@@ -13448,7 +13484,7 @@ async function startServer() {
     });
     return res.json({
       ok: true,
-      strictLinuxJediOnly: locked,
+      strictLinuxJediOnly: true,
       state: updated,
       chatMessages: persistedChatMessages,
     });
@@ -13521,48 +13557,16 @@ async function startServer() {
     });
   });
 
-  // Standalone JYN_OS v8.0 & Solar Apex Citadel HTML GUIs
-  const jynGuiMap: Record<string, string> = {
-    '/jyn-gui/cockpit': path.resolve(process.cwd(), 'JYN_OS/gui/Omega_OS_Cockpit.html'),
-    '/jyn-gui/chat': path.resolve(process.cwd(), 'JYN_OS/gui/Omega_OS_Realtime_Chat.html'),
-    '/jyn-gui/solar': path.resolve(process.cwd(), 'JYN_OS/Solar_Apex_Citadel_Cockpit.html'),
-  };
-  for (const [routePath, filePath] of Object.entries(jynGuiMap)) {
-    app.get(routePath, (_req, res) => {
-      if (fs.existsSync(filePath)) {
-        return res.sendFile(filePath);
-      }
-      return res.status(404).send('Brak pliku interfejsu JYN_OS GUI.');
-    });
-  }
-
-  app.get('/api/omega/full-stack/status', async (_req, res) => {
-    const localAlive = await isOllamaPortAlive(getOllamaLocalUrl(), 600);
-    const daemonPid = getLiveContinuousDaemonPid();
-    const daemonStatus = readPulledContinuousDaemonStatus();
-    const state = kernelStore.getState();
-    return res.json({
-      ok: true,
-      stack: {
-        webCockpit: { status: 'ONLINE', port: PORT, pid: process.pid, brand: state.uiDesign.brandTitle },
-        ollamaLocal: { status: localAlive ? 'ONLINE' : 'OFFLINE', url: getOllamaLocalUrl() },
-        continuousDaemon: {
-          status: daemonPid ? 'ONLINE' : 'STANDBY',
-          pid: daemonPid,
-          cycleCount: (daemonStatus as any)?.cycle_count ?? null,
-          sqliteVerified: (daemonStatus as any)?.sqlite_integrity?.databases_verified ?? null,
-          providersPassed: (daemonStatus as any)?.providers_diagnostics?.passed_count ?? null,
-        },
-        standaloneGuis: Object.keys(jynGuiMap).filter((k) => fs.existsSync(jynGuiMap[k])),
-      },
-    });
-  });
-
   let liveVmSessionsCount = 0;
   let lastVmProxyError: string | null = null;
+  const vmStreamTickets = new Map<string, number>();
 
   function resolveEffectiveVmWsTarget(): { url: string | null; viaEnv: boolean; error: string | null } {
-    const envUrl = (process.env.OMEGA1_VNC_WS_URL || '').trim();
+    const envUrl = (
+      process.env.LINUX_JEDI_REMOTE_DESKTOP_URL ||
+      process.env.OMEGA1_VNC_WS_URL ||
+      ''
+    ).trim();
     if (envUrl) {
       return { url: envUrl, viaEnv: true, error: null };
     }
@@ -13577,13 +13581,18 @@ async function startServer() {
     return { url: check.normalizedUrl, viaEnv: false, error: null };
   }
 
-  app.get('/api/omega/vm-stream/status', (_req, res) => {
+  app.get('/api/omega/vm-stream/status', (req, res) => {
+    if (!requireOperatorAuthorization(req, res)) return;
     const resolved = resolveEffectiveVmWsTarget();
     const state = kernelStore.getState();
     return res.json({
       ok: true,
       configuredViaEnv: resolved.viaEnv,
-      hasServerPassword: Boolean((process.env.OMEGA1_VNC_PASSWORD || '').trim()),
+      configuredEnvName: process.env.LINUX_JEDI_REMOTE_DESKTOP_URL?.trim()
+        ? 'LINUX_JEDI_REMOTE_DESKTOP_URL'
+        : process.env.OMEGA1_VNC_WS_URL?.trim()
+          ? 'OMEGA1_VNC_WS_URL'
+          : undefined,
       activeEndpointMasked: maskVmStreamUrlForDisplay(resolved.url),
       liveSessionsCount: liveVmSessionsCount,
       lastProxyError: lastVmProxyError || resolved.error,
@@ -13593,6 +13602,7 @@ async function startServer() {
   });
 
   app.post('/api/omega/vm-stream/config', (req, res) => {
+    if (!requireOperatorAuthorization(req, res)) return;
     const rawEndpoint = typeof req.body?.endpointUrl === 'string' ? req.body.endpointUrl.trim() : '';
     let nextEndpoint: string | null = null;
     if (rawEndpoint) {
@@ -13621,6 +13631,18 @@ async function startServer() {
     });
   });
 
+  app.post('/api/omega/vm-stream/ticket', (req, res) => {
+    if (!requireOperatorAuthorization(req, res)) return;
+    const now = Date.now();
+    for (const [ticket, expiresAt] of vmStreamTickets) {
+      if (expiresAt <= now) vmStreamTickets.delete(ticket);
+    }
+    const ticket = crypto.randomBytes(32).toString('base64url');
+    vmStreamTickets.set(ticket, now + 30_000);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ ok: true, ticket });
+  });
+
   app.get('/api/omega/project-versions', (_req, res) => {
     const state = kernelStore.getState();
     const activeProjectVersionId = getDefaultActiveProjectVersionId(state);
@@ -13633,11 +13655,12 @@ async function startServer() {
   });
 
   app.post('/api/omega/project-version', (req, res) => {
+    if (!requireOperatorAuthorization(req, res)) return;
     const rawVersionId = req.body?.versionId;
-    if (!isValidProjectVersionId(rawVersionId)) {
+    if (!isSelectableProjectVersionId(rawVersionId)) {
       return res.status(400).json({
         ok: false,
-        error: `Nieprawidłowy identyfikator wersji projektu. Dostępne: ${PROJECT_VERSIONS_CATALOG.map((v) => v.id).join(', ')}`,
+        error: 'Nieprawidłowy identyfikator wersji. Dostępna wersja: v17_0_linux_jedi_vm_client.',
       });
     }
     const navigateToPrimaryTab = req.body?.navigateToPrimaryTab === true;
@@ -13682,14 +13705,24 @@ async function startServer() {
     });
   }
 
-  void ensureOllamaDaemonsRunning();
   void verifyGitHubToken().catch(() => {});
 
   // Zero-Background Guarantee: NEVER auto-start AI background loops on startup
+  kernelStore.setStrictLinuxJediOnly(true, 'startup_permanent_zero_ai_lockdown');
   syncAriaBackgroundTimer(false);
   ariaBgCoordinator.setProactiveChatEnabled(false);
   ariaSubagentRuntime.enabled = false;
   ariaSubagentRuntime.autoRouteChat = false;
+  persistedChatMessages = persistedChatMessages.filter(
+    (message) =>
+      message.role === 'operator' ||
+      message.aiPersonaId === 'operator_root' ||
+      message.aiPersonaId === 'hyperspatial_broadcast'
+  );
+  if (persistedChatMessages.length === 0) {
+    persistedChatMessages = [buildBootGreetingMessage(kernelStore)];
+  }
+  persistOmegaSnapshotNow();
 
   const httpServer = http.createServer(app);
   const vmStreamWss = new WebSocketServer({
@@ -13703,9 +13736,11 @@ async function startServer() {
 
   httpServer.on('upgrade', (req, socket, head) => {
     let pathname = '';
+    let ticket = '';
     try {
       const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
       pathname = reqUrl.pathname;
+      ticket = reqUrl.searchParams.get('ticket') || '';
     } catch {
       socket.destroy();
       return;
@@ -13716,11 +13751,19 @@ async function startServer() {
       return;
     }
 
+    const expiresAt = vmStreamTickets.get(ticket);
+    vmStreamTickets.delete(ticket);
+    if (!ticket || !expiresAt || expiresAt <= Date.now()) {
+      socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
     vmStreamWss.handleUpgrade(req, socket, head, (clientWs) => {
       const resolved = resolveEffectiveVmWsTarget();
       if (!resolved.url) {
         lastVmProxyError =
-          resolved.error || 'Brak skonfigurowanego publicznego tunelu wss:// dla maszyny VM Omega_1.';
+          resolved.error || 'Brak skonfigurowanego tunelu wss:// dla maszyny VM Linux_Jedi.';
         clientWs.close(1008, 'Brak tunelu wss:// VM');
         return;
       }

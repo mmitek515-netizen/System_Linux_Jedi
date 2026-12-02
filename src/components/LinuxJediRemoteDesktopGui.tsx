@@ -16,8 +16,10 @@ import {
   MIDJOURNEY_PHOTOREAL_8K_CATALOG,
   MIDJOURNEY_PURCHASED_API_KEY,
 } from '../core/jynRenderEngine';
+import { CURRENT_PROJECT_VERSION_ID } from '../core/projectVersions';
 import type { GlobalUiThemePresetId, OmegaSystemState } from '../core/types';
 import { resolveActiveAiDisplayName } from '../core/linuxJediDirectives';
+import { fetchWithOperatorToken } from '../utils/operatorFetch';
 import type { CockpitTab } from './Ring0Header';
 import { GitHubLiveExplorerCard } from './GitHubLiveExplorerCard';
 import { VmLiveScreenViewport } from './VmLiveScreenViewport';
@@ -201,8 +203,13 @@ export const LinuxJediRemoteDesktopGui = memo(function LinuxJediRemoteDesktopGui
   onFocusLiveVmScreen,
 }: LinuxJediRemoteDesktopGuiProps) {
   // Calm single-focus default on Mostek (compactMode) with Terminal ROOT 1:1 immediately ready; full tiled view on dedicated tab
-  const [layoutMode, setLayoutMode] = useState<'tiled' | 'single'>(compactMode ? 'single' : 'tiled');
-  const [activeWindow, setActiveWindow] = useState<LinuxJediDesktopWindowId>('wayland_terminal');
+  const isVmClientVersion = state.activeProjectVersionId === CURRENT_PROJECT_VERSION_ID;
+  const [layoutMode, setLayoutMode] = useState<'tiled' | 'single'>(
+    compactMode || isVmClientVersion ? 'single' : 'tiled'
+  );
+  const [activeWindow, setActiveWindow] = useState<LinuxJediDesktopWindowId>(
+    isVmClientVersion ? 'live_vm_screen' : 'wayland_terminal'
+  );
   const [targetEnergyPct, setTargetEnergyPct] = useState<number>(88);
   const [pyramidDepth, setPyramidDepth] = useState<number>(5);
   const [selectedWallpaperIdx, setSelectedWallpaperIdx] = useState<number>(2);
@@ -274,7 +281,7 @@ export const LinuxJediRemoteDesktopGui = memo(function LinuxJediRemoteDesktopGui
     setGuiTermInput('');
     setGuiTermRunning(true);
     try {
-      const resp = await fetch('/api/omega/root-terminal', {
+      const resp = await fetchWithOperatorToken('/api/omega/root-terminal', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ command: clean }),

@@ -48,6 +48,8 @@ test('buildOmega1VmStartupScript includes wayvnc, websockify, and cloudflared tu
   assert.match(script, /wayvnc/);
   assert.match(script, /websockify/);
   assert.match(script, /cloudflared tunnel/);
+  assert.match(script, /uwierzytelnianie hasłem/);
+  assert.doesNotMatch(script, /&\s*$/m);
 });
 
 test('isVmLiveScreenMissionPrompt matches live VM screen transmission directives cleanly', () => {

@@ -1,7 +1,7 @@
 {
-  "name": "react-example",
+  "name": "linux-jedi",
   "private": true,
-  "version": "0.0.0",
+  "version": "17.0.0",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
@@ -9,7 +9,9 @@
     "start": "tsx server.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test:unit": "tsx --test \"src/**/*.test.ts\"",
+    "test:python": "python3 -m unittest discover -s backend/tests -p 'test_ssh_terminal.py' -v"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
@@ -32,7 +34,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
-    "esbuild": "^0.25.0",
+    "esbuild": "^0.28.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",

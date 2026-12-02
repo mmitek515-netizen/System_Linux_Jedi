@@ -10,7 +10,6 @@ Refactored from user-supplied SVLSystemKernel code:
 
 from __future__ import annotations
 
-import base64
 import contextlib
 import hashlib
 import hmac
@@ -19,8 +18,10 @@ import math
 import os
 import platform
 import re
+import secrets
 import shutil
 import sqlite3
+import stat
 import threading
 import time
 import uuid
@@ -557,6 +558,34 @@ def sanitize_message_identity(role: str, raw_sender: str) -> tuple[Optional[str]
 SYNC_SCHEMA_VERSION = "2026.11.sync.v1"
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
+
+def _load_or_create_operator_token(secret_file: Path) -> tuple[str, str]:
+    secret_file.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        file_stat = secret_file.lstat()
+    except FileNotFoundError:
+        token = secrets.token_urlsafe(48)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        try:
+            fd = os.open(secret_file, flags, 0o600)
+        except FileExistsError:
+            return _load_or_create_operator_token(secret_file)
+        with os.fdopen(fd, "w", encoding="utf-8") as secret:
+            secret.write(token + "\n")
+            secret.flush()
+            os.fsync(secret.fileno())
+        return token, "generated_secret_file"
+
+    if not stat.S_ISREG(file_stat.st_mode):
+        raise RuntimeError(f"Operator secret path is not a regular file: {secret_file}")
+    os.chmod(secret_file, 0o600)
+    token = secret_file.read_text(encoding="utf-8").strip()
+    if len(token) < 32:
+        raise RuntimeError(f"Operator secret file must contain at least 32 characters: {secret_file}")
+    return token, "persisted_secret_file"
+
 try:
     from svl_file_logger import append_python_log, ensure_log_files
 except ImportError:
@@ -945,22 +974,7 @@ class SVLSystemKernel:
                 self._operator_token = file_token
                 self.token_source = "persisted_secret_file"
             else:
-                app_identity = "svl-python-os-workspace"
-                try:
-                    pkg_path = PROJECT_ROOT / "package.json"
-                    if pkg_path.is_file():
-                        pkg_data = json.loads(pkg_path.read_text(encoding="utf-8"))
-                        if pkg_data.get("name"):
-                            app_identity = str(pkg_data["name"])
-                except (OSError, json.JSONDecodeError):
-                    pass
-                digest = hmac.new(
-                    b"svl-364-stable-operator-key-v1",
-                    app_identity.encode("utf-8"),
-                    hashlib.sha512,
-                ).digest()
-                self._operator_token = base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")[:64]
-                self.token_source = "stable_workspace_key"
+                self._operator_token, self.token_source = _load_or_create_operator_token(secret_file)
 
         # Load GITHUB_TOKEN / GH_TOKEN from .env or data/svl_github_token.secret for standalone Python workers
         gh_tok = (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or "").strip()

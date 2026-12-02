@@ -59,7 +59,8 @@ class TestSVLRealVisionSuite(unittest.TestCase):
             self.assertEqual(record["ollamaReply"], "")
             self.assertIn("Analiza obrazu niedostępna", record["reportMarkdown"])
             self.assertNotIn("zweryfikowany", record["reportMarkdown"])
-            self.assertEqual(record["binaryMetrics"]["format"], "JPEG")
+            self.assertEqual(record["binaryMetrics"]["format"], "PNG")
+            self.assertEqual(record["binaryMetrics"]["mimeType"], "image/png")
             mods = {m["id"]: m for m in kernel.list_system_modules()}
             self.assertEqual(mods["svl-real-vision"]["config"]["last_test_status"], "FAILED")
 
@@ -163,7 +164,10 @@ class TestSVLRealVisionSuite(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             db_path = Path(tmpdir) / "test_svl_av.sqlite3"
-            kernel = SVLSystemKernel(db_path=db_path)
+            kernel = SVLSystemKernel(
+                db_path=db_path,
+                operator_token="test_operator_token_with_more_than_32_chars_abcdef",
+            )
             kernel.upsert_system_module(
                 module_id="svl-ai-liaison",
                 name="Aura Mitek",
@@ -209,7 +213,10 @@ class TestSVLRealVisionSuite(unittest.TestCase):
     def test_factory_reset_wipes_and_reinitializes(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             db_path = Path(tmpdir) / "test_factory.sqlite3"
-            kernel = SVLSystemKernel(db_path=db_path)
+            kernel = SVLSystemKernel(
+                db_path=db_path,
+                operator_token="test_operator_token_with_more_than_32_chars_abcdef",
+            )
             kernel.save_chat_message(
                 "conv-rodzina-mitek-wszyscy",
                 "Rodzina Mitek",

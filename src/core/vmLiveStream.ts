@@ -129,12 +129,14 @@ export function maskVmStreamUrlForDisplay(rawUrl: string | null | undefined): st
 
 export function buildOmega1VmStartupScript(): string {
   return [
-    '# Uruchom na maszynie wirtualnej Omega_1 (Linux_Jedi · Debian 12 Wayland/X11):',
+    '# Uruchom na maszynie wirtualnej Linux_Jedi (Debian · Wayland/X11):',
     'sudo apt-get update && sudo apt-get install -y wayvnc websockify',
     '# Jeśli używasz X11 zamiast Waylanda, zamień wayvnc na: x11vnc -display :0 -rfbport 5901 -forever -shared',
-    'wayvnc 127.0.0.1 5901 &',
-    'websockify 127.0.0.1:6080 127.0.0.1:5901 &',
-    '# Wystaw bezpieczny tunel WSS osiągalny z AI Studio / Cloud Run:',
+    '# Skonfiguruj uwierzytelnianie hasłem po stronie serwera VNC przed udostępnieniem tunelu.',
+    '# Uruchamiaj poniższe polecenia osobno, w terminalach kontrolowanych przez operatora (bez daemonizacji):',
+    'wayvnc 127.0.0.1 5901',
+    'websockify 127.0.0.1:6080 127.0.0.1:5901',
+    '# Ostatni proces uruchom dopiero po skonfigurowaniu TLS i ochrony endpointu WSS:',
     'cloudflared tunnel --url http://127.0.0.1:6080',
   ].join('\n');
 }
@@ -143,7 +145,7 @@ export function buildDefaultVmLiveStreamState(nowIso: string = new Date().toISOS
   return {
     missionActive: false,
     configuredEndpointUrl: null,
-    targetNodeLabel: 'vm://linux_jedi@OMEGA-1 (Debian 12.12 · Wayland/VNC)',
+    targetNodeLabel: 'vm://linux_jedi (Debian · Wayland/VNC)',
     protocol: 'RFB_NOVNC_WSS',
     scaleToViewport: true,
     viewOnly: false,

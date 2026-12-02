@@ -15,16 +15,16 @@ test('clampAriaBackgroundIntervalMs clamps within 5s..300s bounds', () => {
   assert.equal(clampAriaBackgroundIntervalMs(30_000), 30_000);
 });
 
-test('isAriaBackgroundEnabledInState reflects Aria agent active + backgroundAutonomy', () => {
+test('isAriaBackgroundEnabledInState remains false despite agent/background enable requests', () => {
   const store = new OmegaKernelStore();
   store.applyAriaGlobalIdentity();
-  assert.equal(isAriaBackgroundEnabledInState(store.getState()), true);
+  assert.equal(isAriaBackgroundEnabledInState(store.getState()), false);
 
   store.updateCustomAiAgent('aria', { backgroundAutonomy: false });
   assert.equal(isAriaBackgroundEnabledInState(store.getState()), false);
 
   store.updateCustomAiAgent('aria', { backgroundAutonomy: true });
-  assert.equal(isAriaBackgroundEnabledInState(store.getState()), true);
+  assert.equal(isAriaBackgroundEnabledInState(store.getState()), false);
 });
 
 test('AriaBackgroundCoordinator tracks cycles, toggle state, and real 9-ship fleet counts', () => {

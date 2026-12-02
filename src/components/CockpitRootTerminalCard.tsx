@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Terminal } from 'lucide-react';
 import type { OmegaSystemState } from '../core/types';
+import { fetchWithOperatorToken } from '../utils/operatorFetch';
 
 interface CockpitRootTerminalCardProps {
   state: OmegaSystemState;
@@ -54,7 +55,7 @@ export const CockpitRootTerminalCard = memo(function CockpitRootTerminalCard({
     setInput('');
     setRunning(true);
     try {
-      const resp = await fetch('/api/omega/root-terminal', {
+      const resp = await fetchWithOperatorToken('/api/omega/root-terminal', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ command: clean }),

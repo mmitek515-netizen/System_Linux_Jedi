@@ -146,7 +146,7 @@ test('interpretNaturalLanguageRootCommand classifies CLI commands and OmegaKerne
   assert.equal(log[log.length - 1]?.command, 'uname -a');
 });
 
-test('parseAriaSubagentCommand recognizes System Linux_Jedi AI subagent connection command, /jedi prefix, and syncFromChatHistory replay', () => {
+test('AI subagent requests remain locked by syncFromChatHistory after purge', () => {
   const connectCmd = parseAriaSubagentCommand(
     'Podłącz tutaj subagenta system linux_jedi ai do przetwarzania poleceń w tym projekcie w aistudio'
   );
@@ -175,9 +175,12 @@ test('parseAriaSubagentCommand recognizes System Linux_Jedi AI subagent connecti
       text: 'Włącz subagenta System Linux_Jedi AI do przetwarzania poleceń w AI studio w tym projekcie',
     },
   ]);
-  assert.equal(resolveActiveAiDisplayName(syncRes.state), 'System Linux_JEDI');
-  assert.equal(syncRes.state.siSphere.activeResponder, 'ai_system_linux_jedi');
-  assert.ok(syncRes.state.customAiAgents.some((a) => a.id === 'ai_system_linux_jedi' && a.rootAccess && a.active));
+  assert.equal(resolveActiveAiDisplayName(syncRes.state), 'BRAK (Tryb Bez AI · ROOT UID=0)');
+  assert.equal(syncRes.state.siSphere.activeResponder, 'operator_root');
+  assert.equal(
+    syncRes.state.customAiAgents.some((agent) => agent.id === 'ai_system_linux_jedi' && agent.active),
+    false,
+  );
 });
 
 test('applySingleLinuxJediChatDirective activates hyperspatialGlobalListener for Globalny chat channel', () => {
