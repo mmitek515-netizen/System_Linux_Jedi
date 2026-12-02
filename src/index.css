@@ -1,0 +1,124 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-display: 'Chakra Petch', 'Plus Jakarta Sans', sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+    /* Shenzhen Precision Obsidian — 60% Obsidian Canvas · 30% Structural Surface · 10% Titanium Amber & Glacier Cyan */
+    --omega-bg: #070a10;
+    --omega-surface: #0c1018;
+    --omega-surface-elevated: #121826;
+    --omega-border: rgba(255, 255, 255, 0.07);
+    --omega-accent: #f59e0b;
+    --omega-accent-2: #38bdf8;
+    --omega-text: #f1f5f9;
+    --omega-muted: #94a3b8;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    scroll-behavior: smooth;
+    color-scheme: dark;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--omega-bg);
+    background-image:
+      radial-gradient(ellipse 68% 38% at 14% -8%, rgba(245, 158, 11, 0.038), transparent 62%),
+      radial-gradient(ellipse 60% 34% at 86% -4%, rgba(56, 189, 248, 0.032), transparent 60%);
+    color: var(--omega-text);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    transition: background-color 160ms cubic-bezier(0.16, 1, 0.3, 1), color 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  button, a, select, input, textarea {
+    touch-action: manipulation;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+    letter-spacing: -0.015em;
+  }
+
+  code, pre, .font-mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Pinch-zoom safe shell: overflow-x: clip does not create a scroll container and preserves Opera/Android visual-viewport zoom panning */
+.omega-app-shell {
+  min-height: 100vh;
+  min-height: 100svh;
+  overflow-x: clip;
+}
+
+.omega-chat-feed {
+  min-height: 300px;
+  max-height: 64vh;
+  max-height: 64svh;
+}
+
+@media (min-width: 640px) {
+  .omega-chat-feed {
+    min-height: 320px;
+    max-height: clamp(320px, 56svh, 520px);
+  }
+}
+
+.omega-modal-panel {
+  max-height: 88vh;
+  max-height: 88svh;
+}
+
+/* Live density token scaling & ultra-responsive containers */
+:root[data-omega-density="compact"] .omega-density-pad {
+  padding: 0.75rem;
+}
+
+:root[data-omega-density="ultra_dense"] .omega-density-pad {
+  padding: 0.5rem 0.625rem;
+}
+
+:root[data-omega-density="ultra_dense"] .omega-density-main {
+  padding-top: 0.5rem;
+  padding-bottom: 0.75rem;
+}
+
+.omega-density-main {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+}
+
+.omega-nav-scroll {
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.omega-nav-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--omega-bg);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--omega-border);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--omega-accent-2);
+}

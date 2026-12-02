@@ -1,0 +1,41 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "experimentalDecorators": true,
+    "useDefineForClassFields": false,
+    "module": "ESNext",
+    "types": ["vite/client"],
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "skipLibCheck": true,
+    "moduleResolution": "bundler",
+    "isolatedModules": true,
+    "moduleDetection": "force",
+    "allowJs": true,
+    "jsx": "react-jsx",
+    "paths": {
+      "@/*": [
+        "./*"
+      ]
+    },
+    "allowImportingTsExtensions": true,
+    "noEmit": true
+  },
+  "exclude": [
+    "dist",
+    "src/mcp",
+    "src/server",
+    "src/components/ChatMessageRow.tsx",
+    "src/components/OpenAIChatRenderer.tsx",
+    "src/components/ChatWorkspace.tsx",
+    "src/components/InteractiveFormulaWidget.tsx",
+    "src/components/ChatContentRenderer.tsx",
+    "src/utils/chatMath.ts",
+    "src/utils/chatMarkdownInline.ts",
+    "src/utils/chatMarkdownInline.test.ts",
+    "src/utils/svlSyncStore.tsx"
+  ]
+}

@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Omega_OS v9.0 · Ultra-Fast Real-Time Chat Studio (Aria · Jyn Mitek · SI_Sphere · kompatybilny z Omega_OS v8.0)</title>
+  <meta name="description" content="Dedykowany, ultra-responsywny moduł czatu czasu rzeczywistego Omega_OS z izolowaną warstwą GPU (<0.2 ms echo klawiszy), pełnym sterowaniem systemem przez AI i mostkiem SSH+MCP omega_1." />
+  <link rel="stylesheet" href="omega_design_system.css" />
+  <style>
+    .chat-studio-layout {
+      display: grid;
+      grid-template-columns: 310px minmax(0, 1fr) 320px;
+      height: 100vh;
+      width: 100vw;
+      overflow: hidden;
+    }
+    @media (max-width: 1120px) {
+      .chat-studio-layout {
+        grid-template-columns: 1fr;
+        height: auto;
+        overflow: visible;
+      }
+    }
+    .studio-center {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      background: var(--bg-canvas);
+    }
+    .studio-feed-wrap {
+      flex: 1;
+      overflow-y: auto;
+      padding: 22px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      max-width: 960px;
+      width: 100%;
+      margin: 0 auto;
+      contain: content;
+    }
+    .studio-composer-wrap {
+      max-width: 960px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 12px 28px 20px;
+      contain: layout style paint;
+    }
+    .studio-composer-wrap .zero-lag-textarea {
+      font-size: 15px;
+      min-height: 28px;
+    }
+  </style>
+</head>
+<body>
+  <div id="aiVirtualCursor" aria-hidden="true">
+    <div class="ai-cursor-pointer"></div>
+    <div id="aiVirtualCursorLabel" class="ai-cursor-badge">Aria · AI Click</div>
+  </div>
+
+  <div class="chat-studio-layout">
+    <!-- Left Column: Agents, Quick Commands & Navigation -->
+    <aside class="omega-rail">
+      <div class="brand-header">
+        <div class="brand-mark">Ω</div>
+        <div class="brand-title-wrap">
+          <h1>Omega_OS Chat Studio</h1>
+          <span class="brand-subtitle">Zero-Lag Input · [██████████] 100%</span>
+        </div>
+      </div>
+
+      <a href="Omega_OS_Cockpit.html" class="btn btn-primary" style="width:100%;justify-content:center;">
+        ← Powrót do Kokpitu Omega_OS
+      </a>
+
+      <div>
+        <div class="nav-group-label">Aktywny Agent Rozmowy</div>
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          <button type="button" class="agent-pill active" data-ui-id="agent-pill-aria" data-agent-select="Aria" style="text-align:left;padding:9px 12px;">
+            ⚡ Aria — Subagent Główny Omega_OS
+          </button>
+          <button type="button" class="agent-pill" data-ui-id="agent-pill-jyn-mitek" data-agent-select="Jyn Mitek" style="text-align:left;padding:9px 12px;">
+            🛰️ Jyn Mitek — Rdzeń Floty SVL-364
+          </button>
+          <button type="button" class="agent-pill" data-ui-id="agent-pill-si_sphere" data-agent-select="SI_Sphere" style="text-align:left;padding:9px 12px;">
+            🔧 SI_Sphere — Inżynieria &amp; Skarbiec
+          </button>
+        </div>
+      </div>
+
+      <div>
+        <div class="nav-group-label">Akcje Systemowe Jednym Kliknięciem</div>
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          <button type="button" class="btn btn-cyan" data-ui-id="btn-omega1-sync" onclick="window.omegaTriggerAction('omega1:sync')">
+            Synchronizuj SSH+MCP omega_1
+          </button>
+          <button type="button" class="btn btn-cyan" data-ui-id="btn-boost-OMEGA-1" onclick="window.omegaTriggerAction('ship:boost:OMEGA-1', {delta_mw: 250}, 'Aria')">
+            Wzmocnij Reaktor OMEGA-1 (+250 MW)
+          </button>
+          <button type="button" class="btn btn-cyan" onclick="window.omegaTriggerAction('ai:demo_click', {}, 'Aria')">
+            Zademonstruj Autonomiczny Klik AI
+          </button>
+        </div>
+      </div>
+
+      <div class="rail-footer">
+        <div class="live-indicator-row">
+          <span class="pulse-dot"></span>
+          <span id="sseLiveLabel">LIVE SSE · TCP_NODELAY</span>
+        </div>
+        <div class="card-meta">
+          Jądro: <strong id="topHostKernel" style="color:var(--text-primary);">6.18.57</strong><br />
+          CPU: <span id="topCpuLoad">0.12</span> · RAM: <span id="topRamUsage">—</span><br />
+          Flota: <strong id="kpiFleetPower" style="color:var(--amber-400);">20 195 MW</strong>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Center Column: Ultra-Fast Zero-Lag Conversation -->
+    <main class="studio-center">
+      <header class="topbar">
+        <div class="topbar-metrics">
+          <div class="metric-chip">Rozmowa z: <strong id="activeAgentHeaderLabel" style="color:var(--amber-400);">Aria</strong></div>
+          <div class="metric-chip">Silnik: <strong id="activeProviderBadge" style="color:var(--cyan-400);">ollama_ship_11435</strong></div>
+          <div class="metric-chip">Mostek: <strong id="topOmega1Status">HYBRID_SSH_MCP_ACTIVE</strong></div>
+        </div>
+        <div class="topbar-controls">
+          <span class="status-tag tag-emerald">[██████████] 100% READY</span>
+        </div>
+      </header>
+
+      <div id="omegaChatFeed" class="studio-feed-wrap"></div>
+
+      <div class="studio-composer-wrap">
+        <div class="composer-telemetry-bar">
+          <span>Natywne renderowanie znaków GPU (bez reflow DOM): <strong id="keystrokeLatencyVal" class="latency-pill">0.08 ms</strong></span>
+          <span id="charCountVal">0 zn. · Enter = Wyślij · Shift+Enter = Nowa linia</span>
+        </div>
+        <div class="composer-input-shell" style="padding:10px 10px 10px 15px;">
+          <textarea
+            id="omegaChatInput"
+            class="zero-lag-textarea"
+            rows="1"
+            spellcheck="false"
+            autocomplete="off"
+            autocorrect="off"
+            placeholder="Wpisz wiadomość lub dowolną komendę bez ograniczeń (np. wzmocnij OMEGA-1, py: 364*8, sql:fleet: SELECT * FROM space_fleet_ships, omega1: uname -a)..."
+          ></textarea>
+          <button type="button" id="omegaChatSendBtn" class="composer-send-btn" style="height:38px;padding:0 18px;">Wyślij</button>
+        </div>
+      </div>
+    </main>
+
+    <!-- Right Column: Live 16 Providers & AI Click Log -->
+    <aside class="omega-chat-dock" style="padding:14px;overflow-y:auto;gap:14px;">
+      <div>
+        <div class="nav-group-label" style="padding:0;">Ostatnie Kliknięcia AI w Systemie</div>
+        <div id="recentClicksList" class="surface-card" style="margin-top:6px;"></div>
+      </div>
+      <div>
+        <div class="nav-group-label" style="padding:0;">16 Dostawców AI (Kliknij aby przełączyć)</div>
+        <div id="providers16Grid" style="display:flex;flex-direction:column;gap:8px;margin-top:6px;"></div>
+      </div>
+    </aside>
+  </div>
+
+  <script src="omega_live_core.js"></script>
+</body>
+</html>
